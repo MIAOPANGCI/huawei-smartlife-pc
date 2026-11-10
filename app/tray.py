@@ -19,6 +19,8 @@ class TrayController(QObject):
     open_board = Signal()
     open_tiles = Signal()
     tiles_settings = Signal()
+    tile_locked = Signal(bool)
+    tile_click_through = Signal(bool)
     open_wall = Signal()
     quit_requested = Signal()
 
@@ -33,6 +35,13 @@ class TrayController(QObject):
         menu.addAction("桌面挂件", self.open_board.emit)
         menu.addAction("桌面磁贴", self.open_tiles.emit)
         menu.addAction("磁贴设置…", self.tiles_settings.emit)
+        # 开启点击穿透后磁贴本身点不动，这里必须留一条退路
+        self._lock_action = menu.addAction("锁定磁贴位置")
+        self._lock_action.setCheckable(True)
+        self._lock_action.toggled.connect(self.tile_locked.emit)
+        self._through_action = menu.addAction("磁贴点击穿透")
+        self._through_action.setCheckable(True)
+        self._through_action.toggled.connect(self.tile_click_through.emit)
         menu.addAction("多路同屏", self.open_wall.emit)
         menu.addSeparator()
         menu.addAction("退出", self.quit_requested.emit)
@@ -56,6 +65,18 @@ class TrayController(QObject):
     def show_message(self, title: str, message: str) -> None:
         if self.available:
             self._tray.showMessage(title, message, QSystemTrayIcon.Information, 3000)
+
+    # ---------- 磁贴开关状态 ----------
+    def set_tile_locked(self, locked: bool) -> None:
+        """同步菜单勾选（blockSignals：同步状态不该反过来再触发一次保存）。"""
+        self._lock_action.blockSignals(True)
+        self._lock_action.setChecked(bool(locked))
+        self._lock_action.blockSignals(False)
+
+    def set_tile_click_through(self, enabled: bool) -> None:
+        self._through_action.blockSignals(True)
+        self._through_action.setChecked(bool(enabled))
+        self._through_action.blockSignals(False)
 
     # ---------- 交互 ----------
     def _on_activated(self, reason) -> None:  # noqa: ANN001 - Qt 枚举

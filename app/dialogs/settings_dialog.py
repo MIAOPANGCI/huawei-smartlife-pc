@@ -81,6 +81,8 @@ class SettingsDialog(QDialog):
     tile_align_changed = Signal(str)
     tile_summary_changed = Signal(bool)
     tile_wallpaper_changed = Signal(bool)
+    tile_locked_changed = Signal(bool)
+    tile_click_through_changed = Signal(bool)
     tile_opacity_changed = Signal(int)
     font_changed = Signal(str)
     board_restore_changed = Signal(bool)
@@ -105,6 +107,8 @@ class SettingsDialog(QDialog):
         tile_show_summary: bool = True,
         tile_wallpaper: bool = True,
         tile_opacity: int = 55,
+        tile_locked: bool = False,
+        tile_click_through: bool = False,
         font_family: str = "",
         board_restore: bool = True,
         autostart_enabled: bool | None = None,
@@ -133,6 +137,8 @@ class SettingsDialog(QDialog):
         self._tile_show_summary = bool(tile_show_summary)
         self._tile_wallpaper = bool(tile_wallpaper)
         self._tile_opacity = max(20, min(100, int(tile_opacity)))
+        self._tile_locked = bool(tile_locked)
+        self._tile_click_through = bool(tile_click_through)
         self._font_family = str(font_family or "")
         self._board_restore = bool(board_restore)
         # None = 问注册表要真实状态（设置项本身可能存在注册表里、不一定写过 settings）
@@ -662,6 +668,31 @@ class SettingsDialog(QDialog):
         )
         self._tile_wallpaper_box.toggled.connect(self.tile_wallpaper_changed.emit)
         layout.addWidget(self._tile_wallpaper_box)
+
+        self._tile_locked_box = QCheckBox("锁定位置（防误碰拖动，电源键照样能点）")
+        self._tile_locked_box.setChecked(self._tile_locked)
+        self._tile_locked_box.setToolTip(
+            "锁定后整块磁贴拖不动；右键磁贴也能直接开关这一项"
+        )
+        self._tile_locked_box.toggled.connect(self.tile_locked_changed.emit)
+        layout.addWidget(self._tile_locked_box)
+
+        self._tile_click_through_box = QCheckBox("点击穿透（鼠标直接落到下面的桌面）")
+        self._tile_click_through_box.setChecked(self._tile_click_through)
+        self._tile_click_through_box.setToolTip(
+            "开启后点磁贴等于点到它下面的桌面图标 / 窗口，磁贴只用来「看」。\n"
+            "此时磁贴上的电源键和右键菜单都点不到，"
+            "要关掉请回到这里，或用托盘菜单的「磁贴点击穿透」。"
+        )
+        self._tile_click_through_box.toggled.connect(
+            self.tile_click_through_changed.emit
+        )
+        layout.addWidget(self._tile_click_through_box)
+        layout.addWidget(
+            self._hint(
+                "点击穿透适合把磁贴当纯显示用：它不再拦截鼠标，桌面图标照常能点。"
+            )
+        )
 
     @staticmethod
     def _fill_combo(combo: QComboBox, options: list[tuple[str, str]], current: str) -> None:

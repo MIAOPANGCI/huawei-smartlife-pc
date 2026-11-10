@@ -181,12 +181,16 @@ class MainWindow(QMainWindow):
         self.tile_board.on_state_changed = self._on_tiles_state_changed
         self.tile_board.on_dismissed = self._on_tile_dismissed
         self.tile_board.on_settings = self._edit_tiles_devices
+        self.tile_board.on_locked = self._set_tile_locked
+        self.tile_board.on_click_through = self._set_tile_click_through
 
         self.tray.open_panel.connect(self._show_tray_panel)
         self.tray.open_main.connect(self._show_main_window)
         self.tray.open_board.connect(self._show_board)
         self.tray.open_tiles.connect(self._show_tiles)
         self.tray.tiles_settings.connect(self._edit_tiles_devices)
+        self.tray.tile_locked.connect(self._set_tile_locked)
+        self.tray.tile_click_through.connect(self._set_tile_click_through)
         self.tray.open_wall.connect(self._open_camera_wall)
         self.tray.quit_requested.connect(self._quit_app)
 
@@ -203,6 +207,11 @@ class MainWindow(QMainWindow):
         self.board.dismissed.connect(lambda: self._remember_board_visible(False))
 
         self.tray.show()
+        # 托盘菜单里的两个勾选要跟已存设置一致（否则点了会先"反向"一次）
+        self.tray.set_tile_locked(bool(self._settings.get("tiles_locked", False)))
+        self.tray.set_tile_click_through(
+            bool(self._settings.get("tiles_click_through", False))
+        )
 
     # ---- 设备顺序：自选优先，未自选时按「在线优先 + 名称」自动排 ----
     def _default_order(self, require_switch: bool) -> list:
@@ -502,6 +511,8 @@ class MainWindow(QMainWindow):
             "show_summary": bool(self._settings.get("tiles_summary", True)),
             "wallpaper_mode": bool(self._settings.get("tiles_wallpaper", True)),
             "opacity": float(self._settings.get("tiles_opacity", DEFAULT_OPACITY)),
+            "locked": bool(self._settings.get("tiles_locked", False)),
+            "click_through": bool(self._settings.get("tiles_click_through", False)),
         }
 
     def _set_tile_option(self, key: str, value) -> None:
@@ -537,6 +548,39 @@ class MainWindow(QMainWindow):
     def _set_tile_wallpaper(self, value: bool) -> None:
         self._set_tile_option("tiles_wallpaper", bool(value))
         _LOGGER.info("桌面磁贴：壁纸层 %s", "开启" if value else "关闭")
+
+    def _set_tile_locked(self, locked: bool) -> None:
+        """锁住磁贴位置（右键菜单和设置里都能改）。"""
+        locked = bool(locked)
+        if bool(self._settings.get("tiles_locked")) == locked:
+            # 右键菜单勾选会回传一次，状态没变就别重复弹提示
+            self.tile_board.set_options(locked=locked)
+            return
+        self._settings["tiles_locked"] = locked
+        self._save_settings()
+        self.tile_board.set_options(locked=locked)
+        self.tray.set_tile_locked(locked)
+        _LOGGER.info("桌面磁贴：位置锁定 %s", "开启" if locked else "关闭")
+        self.toast.show_toast(
+            "磁贴位置已锁定，不会再被拖走" if locked else "磁贴位置已解锁", "info"
+        )
+
+    def _set_tile_click_through(self, enabled: bool) -> None:
+        """点击穿透：鼠标事件直接落到磁贴下面的桌面/窗口上。"""
+        enabled = bool(enabled)
+        if bool(self._settings.get("tiles_click_through")) == enabled:
+            self.tile_board.set_options(click_through=enabled)
+            return
+        self._settings["tiles_click_through"] = enabled
+        self._save_settings()
+        self.tile_board.set_options(click_through=enabled)
+        self.tray.set_tile_click_through(enabled)
+        _LOGGER.info("桌面磁贴：点击穿透 %s", "开启" if enabled else "关闭")
+        self.toast.show_toast(
+            "磁贴已开启点击穿透：点磁贴等于点到桌面，"
+            "要关掉请到「设置 → 桌面磁贴」或托盘菜单",
+            "warning" if enabled else "info",
+        )
 
     def _on_tile_command(self, dev_id: str, sid: str, data: dict) -> None:
         """卡片上的加减温度 / 切模式：直接下发，状态等设备回传。"""
@@ -1061,6 +1105,8 @@ class MainWindow(QMainWindow):
             tile_opacity=int(
                 round(float(self._settings.get("tiles_opacity", DEFAULT_OPACITY)) * 100)
             ),
+            tile_locked=bool(self._settings.get("tiles_locked", False)),
+            tile_click_through=bool(self._settings.get("tiles_click_through", False)),
             font_family=str(self._settings.get("font_family", "")),
             board_restore=bool(self._settings.get("board_restore", True)),
             parent=self,
@@ -1078,6 +1124,8 @@ class MainWindow(QMainWindow):
         dialog.tile_align_changed.connect(self._set_tile_align)
         dialog.tile_summary_changed.connect(self._set_tile_summary)
         dialog.tile_wallpaper_changed.connect(self._set_tile_wallpaper)
+        dialog.tile_locked_changed.connect(self._set_tile_locked)
+        dialog.tile_click_through_changed.connect(self._set_tile_click_through)
         dialog.tile_opacity_changed.connect(self._set_tile_opacity)
         dialog.font_changed.connect(self._set_font_family)
         dialog.board_restore_changed.connect(self._set_board_restore)

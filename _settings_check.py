@@ -168,6 +168,18 @@ def main() -> int:
     app.processEvents()
     check("壁纸层开关发出信号", wallpaper_picks == [True])
 
+    check("锁定默认是关的", tile_dialog._tile_locked_box.isChecked() is False)
+    check("穿透默认是关的", tile_dialog._tile_click_through_box.isChecked() is False)
+    lock_picks: list[bool] = []
+    through_picks: list[bool] = []
+    tile_dialog.tile_locked_changed.connect(lock_picks.append)
+    tile_dialog.tile_click_through_changed.connect(through_picks.append)
+    tile_dialog._tile_locked_box.setChecked(True)
+    tile_dialog._tile_click_through_box.setChecked(True)
+    app.processEvents()
+    check("锁定开关发出信号", lock_picks == [True])
+    check("穿透开关发出信号", through_picks == [True])
+
     check("不透明度按设置初始化", tile_dialog._tile_opacity_slider.value() == 55)
     check("不透明度标签跟着显示", tile_dialog._tile_opacity_label.text() == "55%")
     opacity_picks: list[int] = []
@@ -261,6 +273,18 @@ def main() -> int:
     check("壁纸层写进设置", hidden._settings.get("tiles_wallpaper") is False)
     check("壁纸层应用到磁贴板", hidden.tile_board.wallpaper_mode is False)
     hidden._set_tile_wallpaper(True)
+
+    hidden._set_tile_locked(True)
+    check("锁定写进设置", hidden._settings.get("tiles_locked") is True)
+    check("锁定应用到磁贴板", hidden.tile_board.locked is True)
+    hidden._set_tile_locked(False)
+    check("解锁也应用到磁贴板", hidden.tile_board.locked is False)
+
+    hidden._set_tile_click_through(True)
+    check("穿透写进设置", hidden._settings.get("tiles_click_through") is True)
+    check("穿透应用到磁贴板", hidden.tile_board.click_through is True)
+    hidden._set_tile_click_through(False)
+    check("取消穿透也应用到磁贴板", hidden.tile_board.click_through is False)
 
     hidden._set_tile_opacity(65)
     check("不透明度写进设置", abs(hidden._settings.get("tiles_opacity", 0) - 0.65) < 1e-6)

@@ -76,8 +76,10 @@ TILE_HEIGHT = TILE_SIZES[DEFAULT_SIZE][1]
 TILE_GAP = 12
 # 自动排布时离屏幕边缘留的余量（避开任务栏和屏幕边）
 EDGE_MARGIN = 40
-# 距离屏幕边缘多近算"要贴上去"
-SNAP_DISTANCE = 24
+# 距离可用区边缘多近算"要贴上去"。
+# 别按 24 给：任务栏占掉的那一条也在可用区外，用户把磁贴拖到"看起来贴着屏幕边"
+# 的位置时，离可用区边缘往往还有 30~50px，阈值太小就会觉得贴边根本没生效。
+SNAP_DISTANCE = 40
 
 ALIGN_MODES = ("free", "grid", "edge")
 
@@ -246,6 +248,8 @@ class DeviceTile(QWidget):
     moved = Signal(str, int, int)
     dismissed = Signal(str)          # 空串表示"隐藏全部"
     settings_requested = Signal()    # 右键「选择设备…」
+    lock_requested = Signal(bool)           # 右键「锁定位置」（对全部磁贴生效）
+    click_through_requested = Signal(bool)  # 右键「点击穿透」
 
     def __init__(
         self,
@@ -258,6 +262,8 @@ class DeviceTile(QWidget):
         align: str = "free",
         wallpaper_mode: bool = False,
         opacity: float = DEFAULT_OPACITY,
+        locked: bool = False,
+        click_through: bool = False,
     ) -> None:
         # parent 传 None：挂到主窗口下的话，主窗口最小化会把磁贴一起藏起来。
         #
@@ -284,9 +290,11 @@ class DeviceTile(QWidget):
         self._show_summary = bool(show_summary) and size_shows_summary
         self._align = align if align in ALIGN_MODES else "free"
         self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
+        self._locked = bool(locked)
+        self._click_through = bool(click_through)
         self._dev_id = device.dev_id
         self._drag_offset: QPoint | None = None
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.ArrowCursor if self._locked else Qt.PointingHandCursor)
         self._icon_size = icon
         self._power_diameter = power
         self.setFixedSize(width, height)
@@ -584,6 +592,8 @@ class DeviceTile(QWidget):
         else:
             self._apply_mask()
             self.update()
+        # SetParent / 改扩展样式会互相覆盖，挂好之后把穿透状态重新写一遍
+        self._apply_click_through()
 
     def _watch_wallpaper(self) -> None:
         """Explorer 重启后父窗口会消失，定期检查并重挂。"""
@@ -653,6 +663,7 @@ class DeviceTile(QWidget):
         self.move(self._to_parent(QPoint(x, y)))
         self.show()
         self._ensure_wallpaper()
+        self._apply_click_through()
 
     def apply_align(self, align: str) -> None:
         """改对齐方式（不用重建窗口）。"""
@@ -670,44 +681,92 @@ class DeviceTile(QWidget):
         self._opacity = value
         self.update()
 
+    # ---- 锁定 / 点击穿透 ----
+    @property
+    def locked(self) -> bool:
+        return self._locked
+
+    @property
+    def click_through(self) -> bool:
+        return self._click_through
+
+    def set_locked(self, locked: bool) -> None:
+        """锁住位置：还是能点电源键、温度加减，但拖不动了。"""
+        locked = bool(locked)
+        if locked == self._locked:
+            return
+        self._locked = locked
+        if locked:
+            self._drag_offset = None      # 拖到一半被锁：立刻停手
+        self.setCursor(Qt.ArrowCursor if locked else Qt.PointingHandCursor)
+
+    def set_click_through(self, enabled: bool) -> None:
+        """鼠标穿透：点磁贴等于点到它下面的桌面图标 / 窗口。"""
+        enabled = bool(enabled)
+        if enabled == self._click_through:
+            return
+        self._click_through = enabled
+        if enabled:
+            self._drag_offset = None
+        self._apply_click_through()
+
+    def _apply_click_through(self) -> None:
+        """把穿透状态写到窗口样式上。
+
+        窗口还没显示时先记着，``show_at`` / 重挂壁纸层时都会再应用一次——
+        ``SetParent`` 和 Qt 的 show 都可能把扩展样式改回去。
+        """
+        if not self.isVisible():
+            return
+        wallpaper.set_click_through(int(self.winId()), self._click_through)
+
     def grid_step(self) -> tuple[int, int]:
         """网格对齐的步长：卡片尺寸 + 间距。"""
         card = self._card_rect()
         return (card.width() + TILE_GAP, card.height() + TILE_GAP)
 
     def _snapped(self, pos: QPoint) -> QPoint:
-        """按当前对齐方式算最终落点（坐标为屏幕坐标）。"""
+        """按当前对齐方式算最终落点（坐标为屏幕坐标）。
+
+        三种模式都保证最终整块磁贴落在屏幕里：网格要**夹住最大行列**，否则
+        拖到右下角时 round 出来的格子会伸到屏幕外（右边被切掉半块）。
+        """
+        area = _screen_area()
+        width, height = self.width(), self.height()
+        left, top = area.left(), area.top()
+        right = area.right() + 1 - width         # 贴右/夹右时的 x 上限
+        bottom = area.bottom() + 1 - height      # 贴底/夹底时的 y 上限
+
         if self._align == "grid":
             # 按"卡片尺寸 + 间距"步进，而不是死磕 16 像素。
             # 16px 只保证坐标是整数倍，可卡片宽高都不是 16 的倍数，两块挨在一起
             # 时反而会贴死（中间没有缝），看起来像粘成了一片。
-            area = _screen_area()
             step_x, step_y = self.grid_step()
-            col = max(0, round((pos.x() - CARD_PAD - area.left()) / step_x))
-            row = max(0, round((pos.y() - CARD_PAD - area.top()) / step_y))
-            return QPoint(
-                area.left() + CARD_PAD + col * step_x,
-                area.top() + CARD_PAD + row * step_y,
-            )
+            max_col = max(0, (area.width() - width) // step_x)
+            max_row = max(0, (area.height() - height) // step_y)
+            col = min(max_col, max(0, round((pos.x() - left) / step_x)))
+            row = min(max_row, max(0, round((pos.y() - top) / step_y)))
+            return QPoint(left + col * step_x, top + row * step_y)
+
         if self._align != "edge":
             return pos
 
-        area = _screen_area()
         x, y = pos.x(), pos.y()
         # 四条边都试一遍：靠近就贴上去，"甩到边上"比手动对齐像素轻松得多
-        if abs(x - area.left()) < SNAP_DISTANCE:
-            x = area.left()
-        if abs((x + self.width()) - (area.right() + 1)) < SNAP_DISTANCE:
-            x = area.right() + 1 - self.width()
-        if abs(y - area.top()) < SNAP_DISTANCE:
-            y = area.top()
-        if abs((y + self.height()) - (area.bottom() + 1)) < SNAP_DISTANCE:
-            y = area.bottom() + 1 - self.height()
-        return QPoint(x, y)
+        if abs(x - left) < SNAP_DISTANCE:
+            x = left
+        elif abs(x - right) < SNAP_DISTANCE:
+            x = right
+        if abs(y - top) < SNAP_DISTANCE:
+            y = top
+        elif abs(y - bottom) < SNAP_DISTANCE:
+            y = bottom
+        # 没贴边的方向也别让它探出屏幕（换分辨率 / 拔副屏之后会用到）
+        return QPoint(min(max(x, left), right), min(max(y, top), bottom))
 
     # ---- 拖动 ----
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt 接口
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.LeftButton and not self._locked:
             self._drag_offset = event.globalPosition().toPoint() - self._screen_pos()
             event.accept()
             return
@@ -753,6 +812,15 @@ class DeviceTile(QWidget):
         menu.addAction("设备详情…", lambda: self.detail_requested.emit(self._dev_id))
         menu.addAction("选择设备…", self.settings_requested.emit)
         menu.addSeparator()
+        lock = menu.addAction("锁定位置")
+        lock.setCheckable(True)
+        lock.setChecked(self._locked)
+        lock.toggled.connect(self.lock_requested.emit)
+        through = menu.addAction("点击穿透（只看不碰）")
+        through.setCheckable(True)
+        through.setChecked(self._click_through)
+        through.toggled.connect(self.click_through_requested.emit)
+        menu.addSeparator()
         menu.addAction("隐藏这块磁贴", lambda: self.dismissed.emit(self._dev_id))
         menu.addAction("隐藏全部磁贴", lambda: self.dismissed.emit(""))
         menu.exec(event.globalPos())
@@ -773,6 +841,8 @@ class TileBoard:
         show_summary: bool = True,
         wallpaper_mode: bool = False,
         opacity: float = DEFAULT_OPACITY,
+        locked: bool = False,
+        click_through: bool = False,
     ) -> None:
         self._positions: dict[str, QPoint] = {}
         for dev_id, value in (positions or {}).items():
@@ -790,12 +860,16 @@ class TileBoard:
         self._show_summary = bool(show_summary)
         self._wallpaper_mode = bool(wallpaper_mode)
         self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
+        self._locked = bool(locked)
+        self._click_through = bool(click_through)
         self.on_power: Callable[[str], None] | None = None
         self.on_command: Callable[[str, str, dict], None] | None = None
         self.on_detail: Callable[[str], None] | None = None
         self.on_state_changed: Callable[[dict], None] | None = None
         self.on_dismissed: Callable[[str], None] | None = None
         self.on_settings: Callable[[], None] | None = None
+        self.on_locked: Callable[[bool], None] | None = None
+        self.on_click_through: Callable[[bool], None] | None = None
 
     # ---- 外观选项 ----
     @property
@@ -818,6 +892,14 @@ class TileBoard:
     def opacity(self) -> float:
         return self._opacity
 
+    @property
+    def locked(self) -> bool:
+        return self._locked
+
+    @property
+    def click_through(self) -> bool:
+        return self._click_through
+
     def set_options(
         self,
         *,
@@ -826,11 +908,14 @@ class TileBoard:
         show_summary: bool | None = None,
         wallpaper_mode: bool | None = None,
         opacity: float | None = None,
+        locked: bool | None = None,
+        click_through: bool | None = None,
     ) -> None:
         """改外观。
 
         尺寸和壁纸层变了必须重建窗口（固定尺寸控件没法只 resize；分层/不透明
-        属性也只能在窗口创建时决定），位置会保留；对齐、摘要可以就地更新。
+        属性也只能在窗口创建时决定），位置会保留；对齐、摘要、锁定、穿透可以
+        就地更新。
         """
         rebuild = False
         if size_key is not None and size_key in TILE_SIZES and size_key != self._size_key:
@@ -845,6 +930,10 @@ class TileBoard:
             self._show_summary = bool(show_summary)
         if opacity is not None:
             self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
+        if locked is not None:
+            self._locked = bool(locked)
+        if click_through is not None:
+            self._click_through = bool(click_through)
 
         if rebuild:
             self._rebuild()
@@ -853,6 +942,8 @@ class TileBoard:
             tile.apply_align(self._align)
             tile.set_summary_visible(self._show_summary)
             tile.set_opacity(self._opacity)
+            tile.set_locked(self._locked)
+            tile.set_click_through(self._click_through)
 
     def _rebuild(self) -> None:
         """按新尺寸 / 新窗口属性重建所有磁贴，位置原样保留。"""
@@ -890,6 +981,8 @@ class TileBoard:
                 align=self._align,
                 wallpaper_mode=self._wallpaper_mode,
                 opacity=self._opacity,
+                locked=self._locked,
+                click_through=self._click_through,
             )
             tile.power_requested.connect(self._forward_power)
             tile.command_requested.connect(self._forward_command)
@@ -897,6 +990,8 @@ class TileBoard:
             tile.moved.connect(self._on_moved)
             tile.dismissed.connect(self._forward_dismissed)
             tile.settings_requested.connect(self._forward_settings)
+            tile.lock_requested.connect(self._on_lock_requested)
+            tile.click_through_requested.connect(self._on_click_through_requested)
             self._tiles[device.dev_id] = tile
             if self._visible:
                 tile.show_at(pos)
@@ -932,6 +1027,21 @@ class TileBoard:
     def _forward_settings(self) -> None:
         if self.on_settings is not None:
             self.on_settings()
+
+    def _on_lock_requested(self, locked: bool) -> None:
+        """右键菜单切了「锁定位置」：先就地应用，再交给主窗口落盘。"""
+        self._locked = bool(locked)
+        for tile in self._tiles.values():
+            tile.set_locked(self._locked)
+        if self.on_locked is not None:
+            self.on_locked(self._locked)
+
+    def _on_click_through_requested(self, enabled: bool) -> None:
+        self._click_through = bool(enabled)
+        for tile in self._tiles.values():
+            tile.set_click_through(self._click_through)
+        if self.on_click_through is not None:
+            self.on_click_through(self._click_through)
 
     def _on_moved(self, dev_id: str, x: int, y: int) -> None:
         self._positions[dev_id] = QPoint(x, y)

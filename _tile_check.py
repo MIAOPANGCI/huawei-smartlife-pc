@@ -361,6 +361,39 @@ def test_no_glow(app: QApplication) -> None:
     board.close_all()
 
 
+def test_lock_and_through(app: QApplication) -> None:
+    """锁定只拦拖动、不拦控件；点击穿透状态能下发也能关掉。"""
+    board = TileBoard()
+    board.set_devices([make_device("a", "A", on=True)])
+    tile = board._tiles["a"]
+    check("默认不锁定", tile.locked is False)
+    check("默认不穿透", tile.click_through is False)
+
+    tile.set_locked(True)
+    QTest.mousePress(tile, Qt.LeftButton, pos=QPoint(12, 12))
+    app.processEvents()
+    check("锁定后拖不动", tile._drag_offset is None)
+    QTest.mouseRelease(tile, Qt.LeftButton, pos=QPoint(12, 12))
+
+    tile.set_locked(False)
+    QTest.mousePress(tile, Qt.LeftButton, pos=QPoint(12, 12))
+    app.processEvents()
+    check("解锁后又能拖", tile._drag_offset is not None)
+    QTest.mouseRelease(tile, Qt.LeftButton, pos=QPoint(12, 12))
+
+    board.set_options(click_through=True)
+    check("穿透下发到磁贴", tile.click_through is True)
+    board.set_options(click_through=False)
+    check("穿透可以关掉", tile.click_through is False)
+
+    picks: list[bool] = []
+    board.on_locked = picks.append
+    tile.lock_requested.emit(True)
+    check("右键锁定通知到主窗口", picks == [True])
+    check("右键锁定对整板生效", board.locked is True and tile.locked is True)
+    board.close_all()
+
+
 def test_wallpaper(app: QApplication) -> None:
     """壁纸层：挂得上就用分层窗口推图，挂不上/推不上都要能退回普通窗口。"""
     from PySide6.QtCore import Qt as _Qt
@@ -580,6 +613,20 @@ def test_snap(app: QApplication) -> None:
     tile._remember_pos()
     check("贴边吸附到左上角", (tile.x(), tile.y()) == (area.left(), area.top()))
 
+    # 任务栏那种情况：看起来贴着屏幕边，离可用区边缘还有 30px 也要吸上去
+    tile.move(area.right() + 1 - tile.width() - 30, area.top() + 200)
+    tile._remember_pos()
+    check("离右边缘 30px 也吸得住", tile.x() == area.right() + 1 - tile.width())
+
+    board.set_options(align="grid")
+    tile = board._tiles["a"]
+    tile.move(area.right() + 200, area.bottom() + 200)   # 拖出屏幕外
+    tile._remember_pos()
+    check(
+        "网格对齐不越出屏幕",
+        area.contains(tile.rect().translated(tile.pos())),
+    )
+
     board.set_options(align="free")
     tile.move(area.left() + 5, area.top() + 7)
     tile._remember_pos()
@@ -644,6 +691,7 @@ def main() -> int:
     test_window_behaviour(app)
     test_card_controls(app)
     test_no_glow(app)
+    test_lock_and_through(app)
     test_wallpaper(app)
     test_opacity(app)
     test_fonts(app)

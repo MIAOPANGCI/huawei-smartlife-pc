@@ -50,6 +50,7 @@ _user32 = ctypes.WinDLL("user32", use_last_error=True) if _available else None
 _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True) if _available else None
 
 _WS_EX_LAYERED = 0x00080000
+_WS_EX_TRANSPARENT = 0x00000020
 _GWL_EXSTYLE = -20
 _ULW_ALPHA = 0x00000002
 
@@ -340,6 +341,37 @@ def make_layered(hwnd: int) -> bool:
             wintypes.HWND(hwnd), _GWL_EXSTYLE, style | _WS_EX_LAYERED
         )
     return True
+
+
+def set_click_through(hwnd: int, enabled: bool) -> bool:
+    """让鼠标事件穿过窗口落到下面的窗口上（桌面图标、其它程序）。
+
+    只改 ``WS_EX_TRANSPARENT`` 这一位，**不碰 LAYERED**：普通磁贴靠 Qt 的
+    ``WA_TranslucentBackground``、壁纸层磁贴靠 ``UpdateLayeredWindow``，两边
+    都已经有分层样式了，再加一次会打乱 Qt 自己维护的 alpha 状态。
+
+    注意：鼠标一旦穿透，磁贴上的电源键、右键菜单全部点不到，只能从设置或托盘
+    关掉——所以这是"只看不碰"的开关，默认关闭。
+    """
+    if not _available or not hwnd:
+        return False
+    if not _user32.IsWindow(wintypes.HWND(hwnd)):
+        return False
+    style = _user32.GetWindowLongPtrW(wintypes.HWND(hwnd), _GWL_EXSTYLE)
+    wanted = style | _WS_EX_TRANSPARENT if enabled else style & ~_WS_EX_TRANSPARENT
+    if int(wanted) != int(style):
+        _user32.SetWindowLongPtrW(wintypes.HWND(hwnd), _GWL_EXSTYLE, wanted)
+    return True
+
+
+def is_click_through(hwnd: int) -> bool:
+    """当前窗口是否已经设了鼠标穿透（自检和"重挂后重新应用"用）。"""
+    if not _available or not hwnd:
+        return False
+    if not _user32.IsWindow(wintypes.HWND(hwnd)):
+        return False
+    style = _user32.GetWindowLongPtrW(wintypes.HWND(hwnd), _GWL_EXSTYLE)
+    return bool(int(style) & _WS_EX_TRANSPARENT)
 
 
 def push_layered(hwnd: int, image, x: int, y: int) -> bool:
