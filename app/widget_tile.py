@@ -49,12 +49,12 @@ from .widgets.labels import ElidedLabel
 
 # 尺寸档位：(宽, 高, 图标尺寸, 电源键直径, 是否显示状态文字)
 # 这里的宽高是**窗口**尺寸，卡片四周各留 CARD_PAD 的透明边。
-# 高度按"内容高度 + 上下各 24px 呼吸"定：非卡片档的内容只有图标和两行字
-# （实测 hint 约 48~64px），之前给到 136/156 会显得卡片中间空掉一大块。
+# 高度按"内容高度 + 上下各 12px"给（实测非卡片档的内容 hint 是 48/60/64）：
+# 卡片里只有图标和两行字，高度一给多就会显得中间空掉一大块。
 TILE_SIZES: dict[str, tuple[int, int, int, int, bool]] = {
-    "compact": (164, 96, 24, 26, False),
-    "standard": (212, 108, 32, 34, True),
-    "large": (248, 124, 36, 38, True),
+    "compact": (164, 72, 24, 26, False),
+    "standard": (212, 84, 32, 34, True),
+    "large": (248, 92, 36, 38, True),
     "card": (364, 232, 40, 48, True),
 }
 DEFAULT_SIZE = "standard"
@@ -330,8 +330,10 @@ class DeviceTile(QWidget):
         shell.addWidget(self._body)
 
         box = QVBoxLayout(self._body)
-        margin = 16 if self.is_card else (12 if self._size_key != "compact" else 10)
-        box.setContentsMargins(margin, margin - 2, margin, margin - 2)
+        # 非卡片档的留白和高度一起收：卡片高度就按"内容 + 这点边距"给的，
+        # 内边距留太大又会把内容挤回中间，显得空
+        margin = 16 if self.is_card else 9
+        box.setContentsMargins(margin, margin - 1, margin, margin - 1)
         box.setSpacing(2)
 
         top = QHBoxLayout()
