@@ -713,8 +713,8 @@ QLabel#MiniCardMeta {
 }
 
 /* ---------------- 桌面磁贴 ----------------
-   卡片的底色、圆角、边框和光晕都在 DeviceTile.paintEvent 里画（要配合
-   "沉浸光感"做渐变），所以这里只让内容容器保持透明。 */
+   卡片的底色、圆角、边框都在 DeviceTile.paintEvent 里画（要跟着壁纸层的
+   不透明度走），所以这里只让内容容器保持透明。 */
 QFrame#TileBody {
     background: transparent;
     border: none;

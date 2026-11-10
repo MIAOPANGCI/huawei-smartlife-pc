@@ -80,7 +80,6 @@ class SettingsDialog(QDialog):
     tile_size_changed = Signal(str)
     tile_align_changed = Signal(str)
     tile_summary_changed = Signal(bool)
-    tile_glow_changed = Signal(str)
     tile_wallpaper_changed = Signal(bool)
     tile_opacity_changed = Signal(int)
     font_changed = Signal(str)
@@ -104,7 +103,6 @@ class SettingsDialog(QDialog):
         tile_size: str = "standard",
         tile_align: str = "free",
         tile_show_summary: bool = True,
-        tile_glow: str = "balanced",
         tile_wallpaper: bool = True,
         tile_opacity: int = 55,
         font_family: str = "",
@@ -133,7 +131,6 @@ class SettingsDialog(QDialog):
         self._tile_size = tile_size
         self._tile_align = tile_align
         self._tile_show_summary = bool(tile_show_summary)
-        self._tile_glow = tile_glow
         self._tile_wallpaper = bool(tile_wallpaper)
         self._tile_opacity = max(20, min(100, int(tile_opacity)))
         self._font_family = str(font_family or "")
@@ -630,32 +627,6 @@ class SettingsDialog(QDialog):
         row.addWidget(self._tile_align_combo, 1)
         layout.addLayout(row)
 
-        self._tile_glow_combo = QComboBox()
-        self._tile_glow_combo.setMinimumWidth(96)
-        self._fill_combo(
-            self._tile_glow_combo,
-            [
-                ("关闭", "off"),
-                ("弱", "weak"),
-                ("均衡（默认）", "balanced"),
-                ("强", "strong"),
-            ],
-            self._tile_glow,
-        )
-        self._tile_glow_combo.setToolTip(
-            "卡片背后那层虹彩光的强度。尺寸越小的磁贴越不适合开强"
-        )
-        self._tile_glow_combo.currentIndexChanged.connect(self._on_tile_glow)
-
-        row2 = QHBoxLayout()
-        row2.setSpacing(8)
-        third = QLabel("沉浸光感")
-        third.setObjectName("Body")
-        row2.addWidget(third, 0)
-        row2.addWidget(self._tile_glow_combo, 1)
-        row2.addStretch(1)
-        layout.addLayout(row2)
-
         self._tile_summary_box = QCheckBox("磁贴上显示状态文字（温度、亮度这类读数）")
         self._tile_summary_box.setChecked(self._tile_show_summary)
         self._tile_summary_box.setToolTip("紧凑尺寸下会自动省掉这一行，避免挤在一起")
@@ -722,12 +693,6 @@ class SettingsDialog(QDialog):
         self._tile_opacity = int(value)
         self._tile_opacity_label.setText(f"{value}%")
         self.tile_opacity_changed.emit(int(value))
-
-    def _on_tile_glow(self, index: int) -> None:
-        key = self._tile_glow_combo.itemData(index)
-        if key:
-            self._tile_glow = str(key)
-            self.tile_glow_changed.emit(self._tile_glow)
 
     # ---- 桌面挂件 ----
     def _build_board(self, layout: QVBoxLayout) -> None:

@@ -9,8 +9,8 @@
 
 **壁纸层**（``wallpaper_mode``）：把窗口 ``SetParent`` 到桌面那一层，它就变成桌面
 的一部分——其它窗口正常盖住它，Win+D「显示桌面」时它还在。代价是子窗口不支持
-分层（半透明），所以壁纸模式下窗口必须不透明，四角用 region 遮罩切掉，光晕也只能
-画在卡片内部（见 ``app/wallpaper.py`` 的说明）。
+分层（半透明），所以壁纸模式下窗口必须不透明，四角用 region 遮罩切掉
+（见 ``app/wallpaper.py`` 的说明）。
 """
 
 from __future__ import annotations
@@ -18,17 +18,15 @@ from __future__ import annotations
 import math
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBitmap,
     QColor,
     QGuiApplication,
     QImage,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
-    QRadialGradient,
     QRegion,
 )
 from PySide6.QtWidgets import (
@@ -44,13 +42,13 @@ from PySide6.QtWidgets import (
 from huawei_smartlife.models import Device
 
 from . import device_spec, wallpaper
-from .theme import mix, theme
+from .theme import theme
 from .widgets.controls import PowerButton
 from .widgets.icons import DeviceGlyph
 from .widgets.labels import ElidedLabel
 
 # 尺寸档位：(宽, 高, 图标尺寸, 电源键直径, 是否显示状态文字)
-# 这里的宽高是**窗口**尺寸，卡片本身比它四周各小 GLOW_PAD（留给光晕外溢）。
+# 这里的宽高是**窗口**尺寸，卡片四周各留 CARD_PAD 的透明边。
 TILE_SIZES: dict[str, tuple[int, int, int, int, bool]] = {
     "compact": (164, 112, 24, 26, False),
     "standard": (212, 136, 32, 34, True),
@@ -60,20 +58,10 @@ TILE_SIZES: dict[str, tuple[int, int, int, int, bool]] = {
 DEFAULT_SIZE = "standard"
 CARD_SIZE = "card"
 
-# 光晕在卡片四周留出的余量：窗口尺寸 = 卡片 + 2*GLOW_PAD。
-# 壁纸模式下这块会被 region 遮罩切掉，所以两种模式的窗口尺寸一致，位置不会跳。
-GLOW_PAD = 12
+# 卡片四周的留白（窗口尺寸 = 卡片 + 2*CARD_PAD）。
+# 卡片直接铺满窗口，磁贴在桌面上是贴着摆的，不留透明死区。
+CARD_PAD = 0
 CARD_RADIUS = 14
-
-# 沉浸光感强度
-GLOW_LEVELS: dict[str, float] = {
-    "off": 0.0,
-    "weak": 0.40,
-    "balanced": 0.72,
-    "strong": 1.0,
-}
-DEFAULT_GLOW = "balanced"
-GLOW_MODES = tuple(GLOW_LEVELS)
 
 # 卡片底色不透明度（0~1）。壁纸层下这个值直接决定"透出多少壁纸"
 DEFAULT_OPACITY = 0.55
@@ -266,7 +254,6 @@ class DeviceTile(QWidget):
         size_key: str = DEFAULT_SIZE,
         show_summary: bool = True,
         align: str = "free",
-        glow: str = DEFAULT_GLOW,
         wallpaper_mode: bool = False,
         opacity: float = DEFAULT_OPACITY,
     ) -> None:
@@ -294,7 +281,6 @@ class DeviceTile(QWidget):
         # 第五项是"这一档是否显示状态文字"：紧凑档塞不下，直接省掉
         self._show_summary = bool(show_summary) and size_shows_summary
         self._align = align if align in ALIGN_MODES else "free"
-        self._glow = glow if glow in GLOW_LEVELS else DEFAULT_GLOW
         self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
         self._dev_id = device.dev_id
         self._drag_offset: QPoint | None = None
@@ -329,13 +315,9 @@ class DeviceTile(QWidget):
     def is_card(self) -> bool:
         return self._size_key == CARD_SIZE
 
-    @property
-    def glow(self) -> str:
-        return self._glow
-
     def _build(self) -> None:
         shell = QVBoxLayout(self)
-        shell.setContentsMargins(GLOW_PAD, GLOW_PAD, GLOW_PAD, GLOW_PAD)
+        shell.setContentsMargins(CARD_PAD, CARD_PAD, CARD_PAD, CARD_PAD)
 
         self._body = QFrame()
         self._body.setObjectName("TileBody")
@@ -502,11 +484,7 @@ class DeviceTile(QWidget):
 
     # ---- 绘制 ----
     def _card_rect(self) -> QRect:
-        return self.rect().adjusted(GLOW_PAD, GLOW_PAD, -GLOW_PAD, -GLOW_PAD)
-
-    @property
-    def glow_strength(self) -> float:
-        return GLOW_LEVELS.get(self._glow, GLOW_LEVELS[DEFAULT_GLOW])
+        return self.rect().adjusted(CARD_PAD, CARD_PAD, -CARD_PAD, -CARD_PAD)
 
     def _card_color(self) -> QColor:
         pal = theme().palette
@@ -522,119 +500,16 @@ class DeviceTile(QWidget):
         soft.setAlpha(30)
         return soft
 
-    def _glow_blobs(self, card: QRectF) -> list[tuple[QPointF, float, QColor, float]]:
-        """三条柔和光带，模拟"沉浸光感"里那层虹彩。"""
-        pal = theme().palette
-        warm = QColor(mix(pal.accent, "#ff8a5c", 0.35))
-        cool = QColor(mix(pal.accent, "#4fd1ff", 0.62))
-        violet = QColor(mix(pal.accent, "#b28cff", 0.66))
-        return [
-            (
-                QPointF(card.left() + card.width() * 0.16, card.top() + card.height() * 0.04),
-                card.width() * 0.74,
-                warm,
-                0.52,
-            ),
-            (
-                QPointF(card.left() + card.width() * 0.50, card.top() - card.height() * 0.06),
-                card.width() * 0.70,
-                cool,
-                0.46,
-            ),
-            (
-                QPointF(card.left() + card.width() * 0.88, card.top() + card.height() * 0.14),
-                card.width() * 0.72,
-                violet,
-                0.44,
-            ),
-        ]
-
-    def _paint_halo(self, painter: QPainter, card: QRectF) -> None:
-        """卡片外面那一圈柔光。
-
-        做法是"一圈圈放大的圆角矩形"，但每一圈的浓度**不是各自独立给的**——
-        后画的圈会盖住先画的圈，独立给值等于把透明度一层层累加，实测会叠成
-        一圈刺眼的荧光描边。这里按目标曲线反推每一圈该补多少：
-
-            a_i = (t_i - t_prev) / (1 - t_prev)
-
-        这样叠完的最终浓度正好等于目标曲线：最外圈 0，贴到卡片边缘才到峰值。
-        """
-        if self.glow_strength <= 0:
-            return
-        pal = theme().palette
-        dark = pal.mode == "dark"
-        # 和卡片底色揉一下，但别揉太灰，否则在深色壁纸上基本看不见
-        warm = QColor(mix(mix(pal.accent, pal.surface, 0.25), "#ff9a7a", 0.30))
-        cool = QColor(mix(mix(pal.accent, pal.surface, 0.35), "#63c8ff", 0.35))
-
-        peak = (0.42 if dark else 0.48) * self.glow_strength
-        steps = GLOW_PAD
-        achieved = 0.0
-        for step in range(steps, 0, -1):
-            ratio = step / steps                     # 1 = 最外圈
-            target = peak * (1.0 - ratio) ** 2.0
-            if target <= achieved + 1e-4:
-                continue
-            alpha = (target - achieved) / max(1e-3, 1.0 - achieved)
-            achieved = target
-
-            path = QPainterPath()
-            path.addRoundedRect(
-                card.adjusted(-step, -step, step, step),
-                CARD_RADIUS + step,
-                CARD_RADIUS + step,
-            )
-            gradient = QLinearGradient(card.topLeft(), card.bottomLeft())
-            for stop, color in ((0.0, warm), (1.0, cool)):
-                tint = QColor(color)
-                tint.setAlphaF(min(1.0, alpha))
-                gradient.setColorAt(stop, tint)
-            painter.fillPath(path, gradient)
-
-    def _paint_inner_glow(self, painter: QPainter, card: QRectF) -> None:
-        """卡片里面那层"背后有光"的柔光。"""
-        if self.glow_strength <= 0:
-            return
-        # 深色底上光更"抢眼"，同样是 0.4 的浓度会糊掉整张卡，所以按主题打折
-        weight = 0.30 if theme().palette.mode == "light" else 0.18
-        for center, radius, color, alpha in self._glow_blobs(card):
-            peak = max(0.0, min(1.0, alpha * self.glow_strength * weight))
-            gradient = QRadialGradient(center, radius)
-            start = QColor(color)
-            start.setAlphaF(peak)
-            mid = QColor(color)
-            mid.setAlphaF(peak * 0.55)
-            fade = QColor(color)
-            fade.setAlphaF(peak * 0.18)
-            outer = QColor(color)
-            outer.setAlphaF(0.0)
-            gradient.setColorAt(0.0, start)
-            gradient.setColorAt(0.55, mid)
-            gradient.setColorAt(0.88, fade)
-            gradient.setColorAt(1.0, outer)
-            painter.setBrush(gradient)
-            painter.setPen(Qt.NoPen)
-            painter.drawEllipse(center, radius, radius)
-
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
-        card = QRectF(self._card_rect())
+        # 内缩半像素，1px 边框才不会被窗口边缘切掉一半
+        card = QRectF(self._card_rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(card, CARD_RADIUS, CARD_RADIUS)
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
 
-        self._paint_halo(painter, card)
-
         painter.fillPath(path, self._card_color())
-
-        # 卡内的一层光：让玻璃看起来"背后有光"
-        if self.glow_strength > 0:
-            painter.save()
-            painter.setClipPath(path)
-            self._paint_inner_glow(painter, card)
-            painter.restore()
 
         painter.setBrush(Qt.NoBrush)
         painter.setPen(QPen(self._border_color(), 1))
@@ -791,14 +666,8 @@ class DeviceTile(QWidget):
         self._opacity = value
         self.update()
 
-    def set_glow(self, level: str) -> None:
-        if level not in GLOW_LEVELS or level == self._glow:
-            return
-        self._glow = level
-        self.update()
-
     def grid_step(self) -> tuple[int, int]:
-        """网格对齐的步长：卡片尺寸 + 间距（不含光晕余量）。"""
+        """网格对齐的步长：卡片尺寸 + 间距。"""
         card = self._card_rect()
         return (card.width() + TILE_GAP, card.height() + TILE_GAP)
 
@@ -810,11 +679,11 @@ class DeviceTile(QWidget):
             # 时反而会贴死（中间没有缝），看起来像粘成了一片。
             area = _screen_area()
             step_x, step_y = self.grid_step()
-            col = max(0, round((pos.x() - GLOW_PAD - area.left()) / step_x))
-            row = max(0, round((pos.y() - GLOW_PAD - area.top()) / step_y))
+            col = max(0, round((pos.x() - CARD_PAD - area.left()) / step_x))
+            row = max(0, round((pos.y() - CARD_PAD - area.top()) / step_y))
             return QPoint(
-                area.left() + GLOW_PAD + col * step_x,
-                area.top() + GLOW_PAD + row * step_y,
+                area.left() + CARD_PAD + col * step_x,
+                area.top() + CARD_PAD + row * step_y,
             )
         if self._align != "edge":
             return pos
@@ -898,7 +767,6 @@ class TileBoard:
         size_key: str = DEFAULT_SIZE,
         align: str = "free",
         show_summary: bool = True,
-        glow: str = DEFAULT_GLOW,
         wallpaper_mode: bool = False,
         opacity: float = DEFAULT_OPACITY,
     ) -> None:
@@ -916,7 +784,6 @@ class TileBoard:
         self._size_key = size_key if size_key in TILE_SIZES else DEFAULT_SIZE
         self._align = align if align in ALIGN_MODES else "free"
         self._show_summary = bool(show_summary)
-        self._glow = glow if glow in GLOW_LEVELS else DEFAULT_GLOW
         self._wallpaper_mode = bool(wallpaper_mode)
         self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
         self.on_power: Callable[[str], None] | None = None
@@ -940,10 +807,6 @@ class TileBoard:
         return self._show_summary
 
     @property
-    def glow(self) -> str:
-        return self._glow
-
-    @property
     def wallpaper_mode(self) -> bool:
         return self._wallpaper_mode
 
@@ -957,14 +820,13 @@ class TileBoard:
         size_key: str | None = None,
         align: str | None = None,
         show_summary: bool | None = None,
-        glow: str | None = None,
         wallpaper_mode: bool | None = None,
         opacity: float | None = None,
     ) -> None:
         """改外观。
 
         尺寸和壁纸层变了必须重建窗口（固定尺寸控件没法只 resize；分层/不透明
-        属性也只能在窗口创建时决定），位置会保留；对齐、摘要、光感可以就地更新。
+        属性也只能在窗口创建时决定），位置会保留；对齐、摘要可以就地更新。
         """
         rebuild = False
         if size_key is not None and size_key in TILE_SIZES and size_key != self._size_key:
@@ -977,8 +839,6 @@ class TileBoard:
             self._align = align
         if show_summary is not None:
             self._show_summary = bool(show_summary)
-        if glow is not None and glow in GLOW_LEVELS:
-            self._glow = glow
         if opacity is not None:
             self._opacity = min(1.0, max(MIN_OPACITY, float(opacity)))
 
@@ -988,7 +848,6 @@ class TileBoard:
         for tile in self._tiles.values():
             tile.apply_align(self._align)
             tile.set_summary_visible(self._show_summary)
-            tile.set_glow(self._glow)
             tile.set_opacity(self._opacity)
 
     def _rebuild(self) -> None:
@@ -1025,7 +884,6 @@ class TileBoard:
                 size_key=self._size_key,
                 show_summary=self._show_summary,
                 align=self._align,
-                glow=self._glow,
                 wallpaper_mode=self._wallpaper_mode,
                 opacity=self._opacity,
             )

@@ -38,7 +38,7 @@ from .dialogs.settings_dialog import SettingsDialog
 from .tray import TrayController
 from .tray_panel import TrayPanel
 from .widget_board import WidgetBoard
-from .widget_tile import DEFAULT_GLOW, DEFAULT_OPACITY, MAX_TILES, TileBoard
+from .widget_tile import DEFAULT_OPACITY, MAX_TILES, TileBoard
 from .widgets.glyph_icons import make_app_icon
 from .pages.dashboard_page import DashboardPage
 from .pages.login_page import LoginPage
@@ -500,7 +500,6 @@ class MainWindow(QMainWindow):
             "size_key": str(self._settings.get("tiles_size", "standard")),
             "align": str(self._settings.get("tiles_align", "free")),
             "show_summary": bool(self._settings.get("tiles_summary", True)),
-            "glow": str(self._settings.get("tiles_glow", DEFAULT_GLOW)),
             "wallpaper_mode": bool(self._settings.get("tiles_wallpaper", True)),
             "opacity": float(self._settings.get("tiles_opacity", DEFAULT_OPACITY)),
         }
@@ -518,9 +517,6 @@ class MainWindow(QMainWindow):
 
     def _set_tile_summary(self, value: bool) -> None:
         self._set_tile_option("tiles_summary", bool(value))
-
-    def _set_tile_glow(self, value: str) -> None:
-        self._set_tile_option("tiles_glow", str(value))
 
     def _set_tile_opacity(self, percent: int) -> None:
         value = max(0.45, min(1.0, int(percent) / 100.0))
@@ -1061,7 +1057,6 @@ class MainWindow(QMainWindow):
             tile_size=str(self._settings.get("tiles_size", "standard")),
             tile_align=str(self._settings.get("tiles_align", "free")),
             tile_show_summary=bool(self._settings.get("tiles_summary", True)),
-            tile_glow=str(self._settings.get("tiles_glow", DEFAULT_GLOW)),
             tile_wallpaper=bool(self._settings.get("tiles_wallpaper", True)),
             tile_opacity=int(
                 round(float(self._settings.get("tiles_opacity", DEFAULT_OPACITY)) * 100)
@@ -1082,7 +1077,6 @@ class MainWindow(QMainWindow):
         dialog.tile_size_changed.connect(self._set_tile_size)
         dialog.tile_align_changed.connect(self._set_tile_align)
         dialog.tile_summary_changed.connect(self._set_tile_summary)
-        dialog.tile_glow_changed.connect(self._set_tile_glow)
         dialog.tile_wallpaper_changed.connect(self._set_tile_wallpaper)
         dialog.tile_opacity_changed.connect(self._set_tile_opacity)
         dialog.font_changed.connect(self._set_font_family)

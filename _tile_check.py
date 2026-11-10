@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.theme import set_theme  # noqa: E402
 from app.widget_tile import (  # noqa: E402
-    GLOW_PAD,
+    CARD_PAD,
     TILE_GAP,
     TILE_HEIGHT,
     TILE_SIZES,
@@ -349,23 +349,15 @@ def test_card_controls(app: QApplication) -> None:
     tile.close(); plain.close(); offline.close()
 
 
-def test_glow(app: QApplication) -> None:
-    """沉浸光感：四档都在，改档不重建窗口。"""
+def test_no_glow(app: QApplication) -> None:
+    """光感功能已移除：磁贴只剩底色 + 边框，不该再有 glow 入口。"""
     board = TileBoard()
     board.set_devices([make_device("a", "A", on=True)])
     tile = board._tiles["a"]
-    check("默认是均衡", tile.glow == "balanced")
-    check("默认光感强度在 0~1 之间", 0 < tile.glow_strength <= 1)
-
-    board.set_options(glow="off")
-    check("改档不重建窗口", board._tiles["a"] is tile)
-    check("关闭后强度为 0", tile.glow_strength == 0.0)
-
-    board.set_options(glow="strong")
-    check("强档强度为 1", tile.glow_strength == 1.0)
-
-    board.set_options(glow="乱填")
-    check("非法档位被忽略", board.glow == "strong")
+    check("磁贴没有 glow 属性", not hasattr(type(tile), "glow"))
+    check("磁贴没有 glow_strength", not hasattr(type(tile), "glow_strength"))
+    check("磁贴没有 set_glow", not hasattr(tile, "set_glow"))
+    check("磁贴板没有 glow 参数", "glow" not in TileBoard.__init__.__code__.co_varnames)
     board.close_all()
 
 
@@ -572,7 +564,7 @@ def test_snap(app: QApplication) -> None:
     step_x, step_y = tile.grid_step()
     tile.move(area.left() + 203, area.top() + 117)
     tile._remember_pos()
-    offset = GLOW_PAD
+    offset = CARD_PAD
     check(
         "网格对齐落在网格线上",
         (
@@ -651,7 +643,7 @@ def main() -> int:
     test_signals(app)
     test_window_behaviour(app)
     test_card_controls(app)
-    test_glow(app)
+    test_no_glow(app)
     test_wallpaper(app)
     test_opacity(app)
     test_fonts(app)
