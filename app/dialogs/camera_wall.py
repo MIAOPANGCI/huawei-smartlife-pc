@@ -177,11 +177,12 @@ class _Tile(QFrame):
         if grabber is None:
             return
         grabber.stop()
-        # 多路一起关时别让每一路都等满 2 秒
-        if not grabber.wait(1500):
-            grabber.terminate()
-            grabber.wait(300)
-        grabber.deleteLater()
+        # 多路一起关时别阻塞 UI：不 terminate（强杀会跳过 capture.release()，
+        # 连接一直挂在摄像头上），让它自己退出后自回收
+        if grabber.isRunning():
+            grabber.finished.connect(grabber.deleteLater)
+        else:
+            grabber.deleteLater()
 
     # ---- 回调 ----
     def _on_frame(self, image: QImage) -> None:

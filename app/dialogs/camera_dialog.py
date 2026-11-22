@@ -854,10 +854,14 @@ class CameraDialog(QDialog):
         if grabber is None:
             return
         grabber.stop()
-        # cv2 的 read() 可能正卡在网络等待里，等不到就只能放弃（daemon 线程不阻塞退出）
-        if not grabber.wait(2000):
-            grabber.terminate()
-            grabber.wait(500)
+        # **不要 terminate()**：强杀线程会跳过 run() 里的 finally，cv2 的
+        # capture.release() 不执行，摄像头那头一直挂着这个会话——再打开就成了
+        # "第二路"，要等十几秒还读不到帧。让它自己读完当前帧退出（read 有
+        # 5 秒 stimeout），结束后自回收。
+        if grabber.isRunning():
+            grabber.finished.connect(grabber.deleteLater)
+        else:
+            grabber.deleteLater()
         self._set_status("已断开", "idle")
         self._metrics.setText("")
         self._view.set_hint("已断开。点「连接」重新拉流")

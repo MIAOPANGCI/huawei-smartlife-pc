@@ -177,9 +177,19 @@ def main() -> int:
     check("等太久会提示打开超时", "打开超时" in popup._view._hint)
     check("超时后露出重试", popup._retry.isVisible())
 
-    # ---- 6c. 预览走子码流：主码流并发有限，第二路会卡十几秒 ----
-    check("浮层默认走子码流", popup._stream_try == "sub")
-    check("子码流地址是 onvif2", popup._camera.rtsp_url.endswith("/onvif2"))
+    # ---- 6c. 码流跟随配置：浮层不自己改码流，用户可在完整窗口里选 ----
+    check("浮层按配置的码流走", popup._stream_try == "sub")
+    check("配置子码流时地址是 onvif2", popup._camera.rtsp_url.endswith("/onvif2"))
+
+    # ---- 6c-2. 关掉画面必须真释放连接 ----
+    # terminate() 会跳过 run() 的 finally，cv2 的 capture.release() 不执行，
+    # 摄像头那头一直挂着会话——下次再开就成了"第二路"，等十几秒还读不到帧。
+    from pathlib import Path
+
+    app_root = Path(__file__).resolve().parent / "app"
+    for rel in ("camera_popup.py", "dialogs/camera_dialog.py", "dialogs/camera_wall.py"):
+        text = (app_root / rel).read_text(encoding="utf-8")
+        check(f"{rel} 不强杀读帧线程", "grabber.terminate()" not in text)
 
     # ---- 6d. 顶栏箭头按钮看得见（22px 按钮不能被全局内边距裁掉文字） ----
     check("箭头按钮文字没被内边距吃掉", "padding: 0" in popup._next_btn.styleSheet())

@@ -52,6 +52,9 @@ class FakeGrabber(QObject):
     def wait(self, msecs: int = 0) -> bool:
         return True
 
+    def isRunning(self) -> bool:          # noqa: N802 - 跟 QThread 同名
+        return self.running
+
     def terminate(self) -> None:
         self.running = False
 

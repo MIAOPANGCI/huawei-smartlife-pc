@@ -77,15 +77,19 @@ class FakeGrabber(QObject):
     def __init__(self, url: str, parent=None) -> None:
         super().__init__(parent)
         self.url = url
+        self.running = False
 
     def start(self) -> None:
-        pass
+        self.running = True
 
     def stop(self) -> None:
-        pass
+        self.running = False
 
     def wait(self, msecs: int = 0) -> bool:
         return True
+
+    def isRunning(self) -> bool:          # noqa: N802 - 跟 QThread 同名
+        return self.running
 
     def terminate(self) -> None:
         pass

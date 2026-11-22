@@ -88,8 +88,7 @@ class CameraPopup(QWidget):
         self._frame_count = 0
         self._fps_from = time.monotonic()
         self._size_text = "—"
-        self._stream_try = ""            # 这一轮用的是哪路码流
-        self._fallback_done = False      # 子码流失败后是否已经回退过主码流
+        self._stream_try = ""            # 这一轮用的是哪路码流（自检与状态用）
         self._opened = False
         self._wait_secs = 0
         self._wait_timer = QTimer(self)
@@ -224,19 +223,22 @@ class CameraPopup(QWidget):
         if self._audio.playing:
             self._audio.stop()
             self._audio_wanted = False
-        else:
-            camera = self._camera
-            if camera is None:
-                self._audio_btn.setToolTip("画面还没连上，连上再点")
-                return
-            ok, reason = audio_module.available()
-            if not ok:
-                # 不禁用按钮：声卡被独占 / 蓝牙刚断开都可能是临时的，
-                # 一旦禁用，换好设备再点也没反应，只能重开窗口
-                self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
-                return
-            self._audio.play(camera.rtsp_url)
-            self._audio_wanted = True
+            self._refresh_audio_icon()
+            return
+
+        camera = self._camera
+        if camera is None:
+            self._audio_btn.setToolTip("画面还没连上，连上再点")
+            return
+        ok, reason = audio_module.available()
+        if not ok:
+            # 不禁用按钮：声卡被独占 / 蓝牙刚断开都可能是临时的，
+            # 一旦禁用，换好设备再点也没反应，只能重开窗口
+            self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
+            return
+
+        self._audio_wanted = True
+        self._audio.play(camera.rtsp_url)
         self._refresh_audio_icon()
 
     def _start_audio(self) -> None:
@@ -392,12 +394,11 @@ class CameraPopup(QWidget):
             self._show_retry(False)
             return
 
-        # 浮层只有 480×270，"瞄一眼"用子码流足够，而且**必须**优先子码流：
-        # 这台摄像头的主码流只肯同时给一两路，被主界面 / 多路同屏 / 手机 App 占着时，
-        # 第二路实测要 11.5 秒才 isOpened、首帧还读不到——表现就是一直"正在连接"。
-        # 子码流实测两路并发都在 3 秒内出帧。设备没有子码流时由 _on_failed 回退主码流。
-        self._fallback_done = False
-        self._open_stream(cfg, name, "sub", "")
+        # 用配置里的码流（设置 / 完整窗口里可选主码流或子码流）。
+        # 这里不强塞子码流：主码流自带音轨，而且只要关掉画面时连接真的释放了，
+        # 下一次打开一样是 2~3 秒出画面，不必绕。
+        stream = str(cfg.get("stream") or "sub")
+        self._open_stream(cfg, name, stream, "")
 
     def _open_stream(self, cfg: dict, name: str, stream: str, note: str) -> None:
         paths = cfg.get("paths") if isinstance(cfg.get("paths"), dict) else {}
@@ -466,11 +467,14 @@ class CameraPopup(QWidget):
         if grabber is None:
             return
         grabber.stop()
-        # cv2 的 read() 可能正卡在网络等待里，等不到就放弃，别给关闭动作拖后腿
-        if not grabber.wait(2000):
-            grabber.terminate()
-            grabber.wait(500)
-        grabber.deleteLater()
+        # **不要 terminate()**：强杀线程会跳过 run() 里的 finally，cv2 的
+        # capture.release() 不执行，摄像头那头一直挂着这个会话——下次再开就
+        # 变成"第二路"，实测要等 11.5 秒还读不到帧。让它自己读完当前帧退出
+        # （read 有 5 秒 stimeout），结束后自回收。
+        if grabber.isRunning():
+            grabber.finished.connect(grabber.deleteLater)
+        else:
+            grabber.deleteLater()
 
     def _on_port_checked(self, token: int, ok: bool) -> None:
         if token != self._token:
@@ -509,18 +513,6 @@ class CameraPopup(QWidget):
         self._wait_timer.stop()
         self._audio.stop()
         self._refresh_audio_icon()
-
-        # 子码流没开起来（老机型 / 关掉了子码流）：回退主码流再试一次
-        target = self.current() or {}
-        cfg = target.get("config") or {}
-        want = str(cfg.get("stream") or "sub")
-        if self._stream_try == "sub" and not self._fallback_done and want != "sub":
-            self._fallback_done = True
-            self._open_stream(
-                cfg, self._name_label.text(), "main", "子码流没打开，改用主码流再试…"
-            )
-            return
-
         self._view.set_hint(f"{message}\n\n检查后点「重试」")
         self._set_status(message, "error")
         self._show_retry(True)
