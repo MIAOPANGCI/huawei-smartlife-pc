@@ -170,6 +170,22 @@ def main() -> int:
     check("端口不通时露出重试", popup._retry.isVisible())
     check("探测失败后不留读帧线程", popup._grabber is None)
 
+    # ---- 6b. 迟迟不出帧：等 12 秒给超时结论，别一直「正在连接」 ----
+    popup._opened = False
+    for _ in range(12):
+        popup._on_wait_tick()
+    check("等太久会提示打开超时", "打开超时" in popup._view._hint)
+    check("超时后露出重试", popup._retry.isVisible())
+
+    # ---- 6c. 预览走子码流：主码流并发有限，第二路会卡十几秒 ----
+    check("浮层默认走子码流", popup._stream_try == "sub")
+    check("子码流地址是 onvif2", popup._camera.rtsp_url.endswith("/onvif2"))
+
+    # ---- 6d. 顶栏箭头按钮看得见（22px 按钮不能被全局内边距裁掉文字） ----
+    check("箭头按钮文字没被内边距吃掉", "padding: 0" in popup._next_btn.styleSheet())
+    check("箭头按钮有可见文字", popup._next_btn.text() == "›")
+    check("两台以上才显示箭头", popup._next_btn.isVisibleTo(popup))
+
     # ---- 7. 多台之间切换 ----
     before = popup.current()["key"]
     popup._step(1)

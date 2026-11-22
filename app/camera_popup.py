@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -88,6 +88,13 @@ class CameraPopup(QWidget):
         self._frame_count = 0
         self._fps_from = time.monotonic()
         self._size_text = "—"
+        self._stream_try = ""            # 这一轮用的是哪路码流
+        self._fallback_done = False      # 子码流失败后是否已经回退过主码流
+        self._opened = False
+        self._wait_secs = 0
+        self._wait_timer = QTimer(self)
+        self._wait_timer.setInterval(1000)
+        self._wait_timer.timeout.connect(self._on_wait_tick)
         self._icon_buttons: list[tuple[QPushButton, str]] = []
         self._audio = audio_module.CameraAudio(self)
         self._audio.failed.connect(self._on_audio_failed)
@@ -175,7 +182,9 @@ class CameraPopup(QWidget):
         button.setToolTip(tooltip)
         button.setCursor(Qt.PointingHandCursor)
         button.setFlat(True)
-        button.setStyleSheet("font-size: 15px; padding-bottom: 4px;")
+        # 通用 QPushButton 是 7px 14px 的内边距，22px 宽的按钮扣掉 28px 后
+        # 文字区成了负数，箭头直接被裁没了（看起来就是"按钮没显示"）。
+        button.setStyleSheet("font-size: 16px; padding: 0;")
         return button
 
     def _icon_button(self, name: str, tooltip: str) -> QPushButton:
@@ -381,11 +390,18 @@ class CameraPopup(QWidget):
             self._show_retry(False)
             return
 
-        stream = str(cfg.get("stream") or "sub")
+        # 浮层只有 480×270，"瞄一眼"用子码流足够，而且**必须**优先子码流：
+        # 这台摄像头的主码流只肯同时给一两路，被主界面 / 多路同屏 / 手机 App 占着时，
+        # 第二路实测要 11.5 秒才 isOpened、首帧还读不到——表现就是一直"正在连接"。
+        # 子码流实测两路并发都在 3 秒内出帧。设备没有子码流时由 _on_failed 回退主码流。
+        self._fallback_done = False
+        self._open_stream(cfg, name, "sub", "")
+
+    def _open_stream(self, cfg: dict, name: str, stream: str, note: str) -> None:
         paths = cfg.get("paths") if isinstance(cfg.get("paths"), dict) else {}
         camera = RtspCamera(
             name=name,
-            host=host,
+            host=str(cfg.get("host") or "").strip(),
             username=str(cfg.get("username") or ""),
             password=str(cfg.get("password") or ""),
             port=int(cfg.get("port") or 554),
@@ -393,10 +409,16 @@ class CameraPopup(QWidget):
             path=str(paths.get(stream)) if paths.get(stream) else None,
         )
         self._camera = camera
+        self._stream_try = stream
+        self._opened = False
+        self._wait_secs = 0
         self._size_text = "—"
-        self._view.set_hint("正在连接…\n首帧通常需要 1–3 秒")
+        self._view.set_hint(
+            f"{note}\n正在连接…\n首帧通常需要 1–3 秒" if note else "正在连接…\n首帧通常需要 1–3 秒"
+        )
         self._set_status(f"正在连接 {camera.masked_url}", "idle")
         self._show_retry(False)
+        self._wait_timer.start()
 
         token = self._token
         probe = _PortProbe(camera.host, camera.port, self)
@@ -405,9 +427,35 @@ class CameraPopup(QWidget):
         self._probe = probe
         probe.start()
 
+    def _on_wait_tick(self) -> None:
+        """等首帧期间每秒报一次，让用户知道程序还在干活。"""
+        if self._opened:
+            self._wait_timer.stop()
+            return
+        camera = self._camera
+        if camera is None:
+            self._wait_timer.stop()
+            return
+        self._wait_secs += 1
+        if self._wait_secs >= 12:
+            self._wait_timer.stop()
+            self._view.set_hint(
+                "打开超时（12 秒）\n"
+                "这台摄像头的码流可能被手机 App / 主界面 / 多路同屏占满了\n"
+                "点「重试」再试一次，或者先在别处停掉这一路"
+            )
+            self._show_retry(True)
+            self._set_status("打开超时：连接数可能已满", "warn")
+            return
+        self._set_status(
+            f"正在连接 {camera.masked_url} · {self._wait_secs}s", "idle"
+        )
+
     def stop(self) -> None:
         self._token += 1        # 在途的端口探测结果一律作废
         self._probe = None
+        self._wait_timer.stop()
+        self._opened = False
         # 先停声音：画面收起来了声音还在响会很怪
         self._audio.stop()
         self._refresh_audio_icon()
@@ -430,6 +478,7 @@ class CameraPopup(QWidget):
         if camera is None:
             return
         if not ok:
+            self._wait_timer.stop()
             self._view.set_hint(
                 f"连不上 {camera.host}:{camera.port}\n"
                 "确认 IP 没写错、摄像头与电脑接在同一路由器"
@@ -446,6 +495,8 @@ class CameraPopup(QWidget):
         grabber.start()
 
     def _on_opened(self, width: int, height: int) -> None:
+        self._opened = True
+        self._wait_timer.stop()
         self._size_text = f"{width}×{height}" if width and height else "未知分辨率"
         self._set_status(f"在线 · {self._size_text}", "ok")
         self._fps_from = time.monotonic()
@@ -453,8 +504,21 @@ class CameraPopup(QWidget):
         self._start_audio()
 
     def _on_failed(self, message: str) -> None:
+        self._wait_timer.stop()
         self._audio.stop()
         self._refresh_audio_icon()
+
+        # 子码流没开起来（老机型 / 关掉了子码流）：回退主码流再试一次
+        target = self.current() or {}
+        cfg = target.get("config") or {}
+        want = str(cfg.get("stream") or "sub")
+        if self._stream_try == "sub" and not self._fallback_done and want != "sub":
+            self._fallback_done = True
+            self._open_stream(
+                cfg, self._name_label.text(), "main", "子码流没打开，改用主码流再试…"
+            )
+            return
+
         self._view.set_hint(f"{message}\n\n检查后点「重试」")
         self._set_status(message, "error")
         self._show_retry(True)
