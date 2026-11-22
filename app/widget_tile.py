@@ -823,7 +823,10 @@ class DeviceTile(QWidget):
         menu.addSeparator()
         menu.addAction("隐藏这块磁贴", lambda: self.dismissed.emit(self._dev_id))
         menu.addAction("隐藏全部磁贴", lambda: self.dismissed.emit(""))
-        menu.exec(event.globalPos())
+        # popup 而不是 exec：exec 关掉菜单后偶尔残留鼠标 grab，
+        # 用户接着点电源键会"第一次没反应"
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(event.globalPos())
 
 
 class TileBoard:

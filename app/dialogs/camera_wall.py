@@ -233,8 +233,8 @@ class _Tile(QFrame):
             return
         ok, reason = audio_module.available()
         if not ok:
-            self._audio_btn.setEnabled(False)
-            self._audio_btn.setToolTip(reason)
+            # 不禁用：声卡被占用常常是临时的，换好后再点一次能成功
+            self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
             return
         self._audio.play(url)
         self._refresh_audio_icon()
@@ -261,10 +261,12 @@ class _Tile(QFrame):
         self._refresh_audio_icon()
 
     def _on_audio_failed(self, message: str) -> None:
-        # 声音失败不影响画面，标在按钮上就行
-        self._audio_btn.setEnabled(False)
-        self._audio_btn.setToolTip(message)
+        # 声音失败不影响画面，标在按钮上就行。
+        # 先刷新图标再写 tooltip——_refresh_audio_icon 会重设 tooltip，顺序反了就
+        # 把失败原因盖掉了；也别禁用，留着让用户再点一次重试。
         self._refresh_audio_icon()
+        self._audio_btn.setEnabled(True)
+        self._audio_btn.setToolTip(f"{message}（再点一次可重试）")
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt 接口
         if obj is self._view and event.type() == QEvent.MouseButtonDblClick:
@@ -582,7 +584,8 @@ class CameraWall(QDialog):
             configured = bool(str((item.get("config") or {}).get("host") or "").strip())
             label = name if configured else f"{name}（未配置）"
             menu.addAction(label, lambda k=str(item.get("key")): self._add(k))
-        menu.exec(self._add_btn.mapToGlobal(self._add_btn.rect().bottomLeft()))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self._add_btn.mapToGlobal(self._add_btn.rect().bottomLeft()))
 
     def _add(self, key: str) -> None:
         if not key or key in self._selection or len(self._selection) >= MAX_TILES:

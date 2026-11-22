@@ -880,18 +880,18 @@ class CameraDialog(QDialog):
                 return
             ok, reason = audio_module.available()
             if not ok:
-                self._audio_btn.setEnabled(False)
-                self._audio_btn.setToolTip(reason)
+                # 不禁用：声卡可能只是被占用，换好设备应当还能再点开
+                self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
                 return
             self._audio.play(camera.rtsp_url)
         except Exception as error:  # noqa: BLE001 - 声音坏了不影响看画面
-            self._audio_btn.setEnabled(False)
-            self._audio_btn.setToolTip(f"声音启动失败：{error}")
+            self._audio_btn.setToolTip(f"声音启动失败：{error}（再点一次可重试）")
 
     def _on_audio_failed(self, message: str) -> None:
-        # 声音出问题不影响画面，标在按钮上别打断正在看的人
-        self._audio_btn.setEnabled(False)
-        self._audio_btn.setToolTip(message)
+        # 声音出问题不影响画面，标在按钮上别打断正在看的人；
+        # 但也别禁用——失败了还能再点一次重试，禁用就彻底没救了
+        self._audio_btn.setEnabled(True)
+        self._audio_btn.setToolTip(f"{message}（再点一次可重试）")
 
     def _on_failed(self, message: str) -> None:
         self._audio.stop()

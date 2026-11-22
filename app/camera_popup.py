@@ -231,8 +231,9 @@ class CameraPopup(QWidget):
                 return
             ok, reason = audio_module.available()
             if not ok:
-                self._audio_btn.setEnabled(False)
-                self._audio_btn.setToolTip(reason)
+                # 不禁用按钮：声卡被独占 / 蓝牙刚断开都可能是临时的，
+                # 一旦禁用，换好设备再点也没反应，只能重开窗口
+                self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
                 return
             self._audio.play(camera.rtsp_url)
             self._audio_wanted = True
@@ -245,17 +246,18 @@ class CameraPopup(QWidget):
             return
         ok, reason = audio_module.available()
         if not ok:
-            self._audio_btn.setEnabled(False)
-            self._audio_btn.setToolTip(reason)
+            self._audio_btn.setToolTip(f"{reason}（点一下可重试）")
             return
         self._audio.play(self._camera.rtsp_url)
         self._refresh_audio_icon()
 
     def _on_audio_failed(self, message: str) -> None:
-        # 没声音不影响看画面，标在按钮上即可
-        self._audio_btn.setEnabled(False)
-        self._audio_btn.setToolTip(message)
+        # 没声音不影响看画面，标在按钮上即可。
+        # 注意别 setEnabled(False)：声音线程偶发失败很常见（设备被占用、码流刚断），
+        # 禁用之后用户再点也毫无反应，看起来就是"按钮坏了"。
         self._refresh_audio_icon()
+        self._audio_btn.setEnabled(True)
+        self._audio_btn.setToolTip(f"{message}（再点一次可重试）")
 
     def _build_status(self) -> QHBoxLayout:
         row = QHBoxLayout()

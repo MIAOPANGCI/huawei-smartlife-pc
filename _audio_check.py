@@ -146,7 +146,9 @@ def test_boost() -> None:
 
 def test_volume_menu() -> None:
     """右键菜单的档位要和 audio 的上限对得上。"""
-    from app.widgets.volume_menu import CHOICES, volume_label
+    import inspect
+
+    from app.widgets.volume_menu import CHOICES, show_volume_menu, volume_label
 
     values = [value for _label, value in CHOICES]
     check("菜单里有 100% 档", any(abs(v - 1.0) < 1e-6 for v in values))
@@ -154,6 +156,12 @@ def test_volume_menu() -> None:
     check("菜单档位递增", values == sorted(values))
     check("100% 不标增强", "增强" not in volume_label(1.0))
     check("150% 标出增强", "增强" in volume_label(1.5))
+
+    # exec() 会开嵌套事件循环，菜单关掉后鼠标 grab 偶尔没还回去 ——
+    # 表现就是"右键调完音量，再点喇叭没反应"。这条守住不许改回 exec。
+    source = inspect.getsource(show_volume_menu)
+    check("音量菜单用 popup 打开（不阻塞、不留 grab）",
+          ".popup(" in source and ".exec(" not in source)
 
 
 def test_dialog_starts_audio(app: QApplication) -> None:

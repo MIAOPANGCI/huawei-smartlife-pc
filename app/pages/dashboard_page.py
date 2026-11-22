@@ -435,7 +435,10 @@ class DashboardPage(QWidget):
         menu.addAction(log_action)
 
         origin = self._title_button.mapToGlobal(QPoint(0, self._title_button.height() + 4))
-        menu.exec(origin)
+        # popup 而不是 exec：exec 的嵌套事件循环关了菜单后可能留下鼠标 grab，
+        # 下一次点按钮或卡片会被白白吃掉一次（和音量菜单同一个坑）
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(origin)
 
     # ==================================================================
     # 数据

@@ -24,14 +24,21 @@ CHOICES: tuple[tuple[str, float], ...] = (
 
 
 def show_volume_menu(anchor: QWidget, current: float, on_pick) -> None:
-    """在 anchor 下方弹出音量档位菜单，选中后回调 on_pick(倍数)。"""
+    """在 anchor 下方弹出音量档位菜单，选中后回调 on_pick(倍数)。
+
+    用 ``popup()`` 而不是 ``exec()``：exec 会开一个嵌套事件循环，菜单关掉之后
+    鼠标 grab 有时没还回去，表现就是"右键调完音量，再点喇叭就没反应了"——
+    第一次点击被这次残留的 grab 吃掉。popup 不阻塞、也不留 grab。
+    """
     menu = QMenu(anchor)
     for label, value in CHOICES:
         action = menu.addAction(label)
         action.setCheckable(True)
         action.setChecked(abs(current - value) < 0.01)
         action.triggered.connect(lambda _checked=False, v=value: on_pick(v))
-    menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+    # 每次右键都新建一个，关掉即回收，别在按钮下越攒越多
+    menu.aboutToHide.connect(menu.deleteLater)
+    menu.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
 
 def volume_label(volume: float) -> str:

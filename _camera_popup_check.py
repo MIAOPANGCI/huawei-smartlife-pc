@@ -186,6 +186,11 @@ def main() -> int:
     check("箭头按钮有可见文字", popup._next_btn.text() == "›")
     check("两台以上才显示箭头", popup._next_btn.isVisibleTo(popup))
 
+    # ---- 6e. 声音出问题时不能把喇叭按钮锁死（否则再点永远没反应） ----
+    popup._on_audio_failed("模拟：音频设备被占用")
+    check("音频失败后喇叭按钮仍可点", popup._audio_btn.isEnabled())
+    check("失败原因写在 tooltip 里", "重试" in popup._audio_btn.toolTip())
+
     # ---- 7. 多台之间切换 ----
     before = popup.current()["key"]
     popup._step(1)
