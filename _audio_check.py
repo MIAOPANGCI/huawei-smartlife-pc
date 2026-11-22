@@ -168,6 +168,33 @@ def test_volume_menu() -> None:
           ".popup(" in source and ".exec(" not in source)
 
 
+def test_bandpass() -> None:
+    """窄带源上采样到 48k 会带镜像噪声，带通要把人声留下、把镜像压掉。"""
+    import numpy as np
+
+    from app.audio import _BandPassFilter
+
+    filt = _BandPassFilter(high=3400)          # 8kHz G.711 的带宽上限
+    if not filt.enabled:
+        check("带通滤波（缺 numpy，跳过）", True)
+        return
+
+    rate = 48000
+
+    def peak_at(freq: float) -> float:
+        t = np.arange(rate, dtype=np.float32) / rate
+        mono = (np.sin(2 * np.pi * freq * t) * 8000).astype(np.int16)
+        stereo = np.empty(mono.size * 2, dtype=np.int16)
+        stereo[0::2] = mono
+        stereo[1::2] = mono
+        out = np.frombuffer(filt.process(stereo.tobytes()), dtype=np.int16)[0::2]
+        tail = out[len(out) // 2 :]            # 跳过启动瞬态
+        return float(np.abs(tail.astype(np.int32)).max())
+
+    check("1kHz 人声频段基本无衰减", peak_at(1000) > 7000)
+    check("10kHz 镜像噪声被压下去", peak_at(10000) < 800)
+
+
 def test_dialog_starts_audio(app: QApplication) -> None:
     """单台画面窗连上后要真的把音频开起来，而且不能抛异常。
 
@@ -290,6 +317,7 @@ def main() -> int:
     test_state()
     test_boost()
     test_volume_menu()
+    test_bandpass()
     test_jitter_buffer()
     test_dialog_starts_audio(app)
     test_wall_exclusive(app)

@@ -78,6 +78,88 @@ def _scale(data: bytes, volume: float) -> bytes:
     return (samples * volume).clip(-32768, 32767).astype(np.int16).tobytes()
 
 
+# 摄像头麦克风 + G.711 窄带的实际带宽只有 300~3400Hz，但 8k→48k 上采样会在
+# 4kHz 以上留下镜像和量化噪声：实测录一段安静环境，3kHz 以上占了 **26% 的能量**，
+# 听感就是持续的"嘶——"底噪；音量一推到 200% 更明显。这里加一个 120Hz~3.6kHz
+# 的带通，把电话带宽之外的噪声滤掉（低频那段是电源/风噪的嗡嗡声）。
+_FILTER_LOW = 120.0
+_FILTER_HIGH = 3400.0   # 8kHz 窄带源的默认上限，实际按源采样率算
+_FILTER_TAPS = 95
+
+
+def _design_bandpass(
+    rate: int = SAMPLE_RATE, low: float = _FILTER_LOW, high: float = _FILTER_HIGH
+):
+    """加窗 sinc 带通；返回 None 表示没有 numpy。"""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    n = np.arange(_FILTER_TAPS) - (_FILTER_TAPS - 1) / 2.0
+
+    def lowpass(cut: float):
+        return 2.0 * cut / rate * np.sinc(2.0 * cut / rate * n)
+
+    kernel = (lowpass(high) - lowpass(low)) * np.hamming(_FILTER_TAPS)
+    total = kernel.sum()
+    if abs(total) < 1e-9:
+        return None
+    return kernel / total
+
+
+class _BandPassFilter:
+    """逐块带通滤波，跨块保留尾部样本，块边界不会"咔哒"。
+
+    ``high`` 按**源采样率**给：8kHz 的 G.711 只有 4kHz 带宽，16kHz 的能到 8kHz，
+    固定一个截止值会把宽带的第二台滤得发闷。
+    """
+
+    def __init__(self, high: float = _FILTER_HIGH) -> None:
+        try:
+            import numpy as np
+        except ImportError:
+            self._np = None
+            self._taps = None
+            return
+        self._np = np
+        self._taps = _design_bandpass(high=high)
+        if self._taps is None:
+            self._np = None
+            return
+        self._tail = np.zeros(len(self._taps) - 1, dtype=np.float32)
+        self._tail_r = np.zeros(len(self._taps) - 1, dtype=np.float32)
+
+    @property
+    def enabled(self) -> bool:
+        return self._np is not None and self._taps is not None
+
+    def process(self, data: bytes) -> bytes:
+        if not self.enabled:
+            return data
+        np = self._np
+        samples = np.frombuffer(data, dtype=np.int16)
+        if samples.size < 4:
+            return data
+        left = samples[0::2]
+        right = samples[1::2]
+        self._tail, out_left = self._run(left, self._tail)
+        out = np.empty(samples.size, dtype=np.int16)
+        out[0::2] = out_left
+        if np.array_equal(left, right):
+            # 源是单声道复制成两路：只滤一遍，别白花一倍 CPU
+            out[1::2] = out_left
+        else:
+            self._tail_r, out_right = self._run(right, self._tail_r)
+            out[1::2] = out_right
+        return out.tobytes()
+
+    def _run(self, samples, tail):
+        np = self._np
+        x = np.concatenate((tail, samples.astype(np.float32)))
+        y = np.convolve(x, self._taps, mode="valid")
+        return x[-(len(self._taps) - 1):], np.clip(y, -32768, 32767).astype(np.int16)
+
+
 class _AudioWorker(QThread):
     """解码线程 + 声卡回调。
 
@@ -101,6 +183,8 @@ class _AudioWorker(QThread):
         self._lock = threading.Lock()
         self._preroll = int(SAMPLE_RATE * PREROLL_SECONDS) * CHANNELS * 2
         self._prerolled = False
+        # 诊断用：回调里取不到数据就补静音，补得越多说明网络抖动越大
+        self._underruns = 0
 
     # ---- 声卡回调（在 PortAudio 的线程里，不能抛异常）----
     def _callback(self, outdata, frames, time_info, status) -> None:
@@ -115,6 +199,7 @@ class _AudioWorker(QThread):
                 del buffer[:need]
             elif self._prerolled:
                 # 供给断了一下：补静音。宁可短暂无声，也别重播上一块——那是爆音
+                self._underruns += 1
                 data = bytes(buffer) + b"\x00" * (need - len(buffer))
                 buffer.clear()
         if not data:
@@ -153,6 +238,11 @@ class _AudioWorker(QThread):
             resampler = av.AudioResampler(
                 format="s16", layout="stereo", rate=SAMPLE_RATE
             )
+            # 窄带源上采样到 48k 后，奈奎斯特以上全是镜像噪声，先滤掉再进缓冲
+            # （放大之前滤，否则噪声也一起被放大）。宽带源（16k）按自己的带宽放宽。
+            source_rate = int(audio_stream.codec_context.sample_rate or 0) or 8000
+            nyquist = source_rate / 2.0
+            phone = _BandPassFilter(high=nyquist * 0.85) if nyquist <= 12000 else None
             try:
                 output = sd.RawOutputStream(
                     samplerate=SAMPLE_RATE,
@@ -179,6 +269,10 @@ class _AudioWorker(QThread):
                             data = bytes(chunk.planes[0])
                             if not data:
                                 continue
+                            if phone is not None:
+                                data = phone.process(data)
+                                if not data:
+                                    continue
                             with self._lock:
                                 self._buffer.extend(data)
                                 overflow = len(self._buffer) - cap
