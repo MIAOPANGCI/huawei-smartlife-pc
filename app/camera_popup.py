@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from huawei_smartlife.camera import RtspCamera, port_open
 
 from . import audio as audio_module
-from .dialogs.camera_dialog import FrameGrabber, VideoView, have_opencv
+from .dialogs.camera_dialog import FrameGrabber, VideoView, have_opencv, release_grabber
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
@@ -466,15 +466,8 @@ class CameraPopup(QWidget):
         self._grabber = None
         if grabber is None:
             return
-        grabber.stop()
-        # **不要 terminate()**：强杀线程会跳过 run() 里的 finally，cv2 的
-        # capture.release() 不执行，摄像头那头一直挂着这个会话——下次再开就
-        # 变成"第二路"，实测要等 11.5 秒还读不到帧。让它自己读完当前帧退出
-        # （read 有 5 秒 stimeout），结束后自回收。
-        if grabber.isRunning():
-            grabber.finished.connect(grabber.deleteLater)
-        else:
-            grabber.deleteLater()
+        # 不强杀、也不让线程跟着浮层一起析构（见 release_grabber 的说明）
+        release_grabber(grabber)
 
     def _on_port_checked(self, token: int, ok: bool) -> None:
         if token != self._token:

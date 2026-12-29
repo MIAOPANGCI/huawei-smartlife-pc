@@ -117,9 +117,9 @@ class SceneCard(fluentqt.Card):
         name.setWordWrap(True)
         layout.addWidget(name)
 
-        meta = Label(home_name, self)
-        meta.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
-        layout.addWidget(meta)
+        self._meta = Label(home_name, self)
+        self._meta.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
+        layout.addWidget(self._meta)
 
         layout.addStretch(1)
         button = fluentqt.Button("执行场景", self)
@@ -127,6 +127,12 @@ class SceneCard(fluentqt.Card):
         button.setCursor(Qt.PointingHandCursor)
         button.clicked.connect(lambda: self.execute_requested.emit(self._scene))
         layout.addWidget(button, 0, Qt.AlignLeft)
+
+    def apply_theme(self) -> None:
+        self._meta.setStyleSheet(
+            f"color: {theme().palette.text_3}; font-size: 12px;"
+        )
+        self.update()
 
 
 def _escape_keep_indent(text: str) -> str:
@@ -273,6 +279,22 @@ class DashboardPage(QWidget):
         self._summary.setStyleSheet(f"color: {palette.text_2};")
         self._summary.style().unpolish(self._summary)
         self._summary.style().polish(self._summary)
+        if hasattr(self, "_scene_status"):
+            self._scene_status.setStyleSheet(f"color: {palette.text_2};")
+        if hasattr(self, "_log_caption"):
+            self._log_caption.setStyleSheet(
+                f"color: {palette.text_3}; font-size: 12px;"
+            )
+        if hasattr(self, "_log_view"):
+            self._log_view.setStyleSheet(
+                f"QPlainTextEdit {{ background: {palette.surface}; color: {palette.text}; "
+                f"border: 1px solid {palette.border}; border-radius: 8px; padding: 8px; }}"
+            )
+        for card in self._cards.values():
+            card.apply_theme()
+        for card in self._scene_container.findChildren(SceneCard):
+            card.apply_theme()
+        self._refresh_chips()
         self.refresh_icons()
         self.update()
 
@@ -324,6 +346,7 @@ class DashboardPage(QWidget):
             "操作、命令响应与错误都会记在这里；设备遥测默认折叠。", log_wrap
         )
         caption.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
+        self._log_caption = caption
         head.addWidget(caption)
         head.addStretch(1)
         self._log_verbose_box = fluentqt.CheckBox("显示遥测", log_wrap)

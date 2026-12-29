@@ -284,6 +284,54 @@ class _StreamProbe(QThread):
             self.found.emit(results)
 
 
+# 还在退出中的读帧线程：脱离原父窗口、由这里兜住引用，退出后再自删。
+_DRAINING_GRABBERS: set = set()
+
+
+def release_grabber(grabber) -> None:
+    """请求读帧线程停止，并保证它不会随父窗口一起被析构。
+
+    不能 ``terminate()``（会跳过 finally 里的 capture.release），也不能让
+    仍在运行的 QThread 跟着 tile / 窗口被 deleteLater —— Qt 会直接
+    ``QThread: Destroyed while thread is still running`` 中止进程（多路同屏
+    关窗口"闪退"就是这么来的）。所以线程还在跑时把它从父对象上摘下来、
+    登记在模块级集合里兜住引用，等它自己退出（read 有 5 秒超时）再删除。
+    """
+    if grabber is None:
+        return
+    try:
+        grabber.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        running = grabber.isRunning()
+    except Exception:  # noqa: BLE001
+        running = False
+    if not running:
+        try:
+            grabber.deleteLater()
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    try:
+        grabber.setParent(None)
+    except Exception:  # noqa: BLE001
+        pass
+    _DRAINING_GRABBERS.add(grabber)
+
+    def _done(g=grabber) -> None:
+        _DRAINING_GRABBERS.discard(g)
+        try:
+            g.deleteLater()
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        grabber.finished.connect(_done)
+    except Exception:  # noqa: BLE001
+        _DRAINING_GRABBERS.discard(grabber)
+
+
 class VideoView(QWidget):
     """等比居中绘制一帧画面，四周留黑边。"""
 
@@ -855,15 +903,8 @@ class CameraDialog(QDialog):
         self._grabber = None
         if grabber is None:
             return
-        grabber.stop()
-        # **不要 terminate()**：强杀线程会跳过 run() 里的 finally，cv2 的
-        # capture.release() 不执行，摄像头那头一直挂着这个会话——再打开就成了
-        # "第二路"，要等十几秒还读不到帧。让它自己读完当前帧退出（read 有
-        # 5 秒 stimeout），结束后自回收。
-        if grabber.isRunning():
-            grabber.finished.connect(grabber.deleteLater)
-        else:
-            grabber.deleteLater()
+        # 不强杀、也不让线程跟着窗口一起析构（见 release_grabber 的说明）
+        release_grabber(grabber)
         self._set_status("已断开", "idle")
         self._metrics.setText("")
         self._view.set_hint("已断开。点「连接」重新拉流")

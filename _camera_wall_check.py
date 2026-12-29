@@ -145,6 +145,46 @@ def main() -> int:
 
     wall.close()
 
+    # ---- 8. 回归：读帧线程还在跑时删除格子 / 关窗不能触发 QThread 析构中止 ----
+    # 之前 stop() 只是发停止信号不等待，tile.deleteLater() 把仍在运行的子 QThread
+    # 一起析构 → Qt 弹 "QThread: Destroyed while thread is still running" 直接退出
+    import time as _time  # noqa: E402
+
+    from PySide6.QtCore import QEvent, QThread  # noqa: E402
+    from PySide6.QtTest import QTest  # noqa: E402
+    from PySide6.QtWidgets import QWidget  # noqa: E402
+
+    import app.dialogs.camera_dialog as camera_dialog_module  # noqa: E402
+
+    class SlowThread(QThread):
+        def __init__(self, parent=None) -> None:
+            super().__init__(parent)
+            self._stop = False
+
+        def stop(self) -> None:
+            self._stop = True
+
+        def run(self) -> None:
+            end = _time.monotonic() + 0.5
+            while _time.monotonic() < end and not self._stop:
+                self.msleep(25)
+
+    host = QWidget()
+    worker = SlowThread(host)
+    worker.start()
+    QTest.qWait(60)
+    camera_dialog_module.release_grabber(worker)
+    check("运行中的线程会脱离原父对象", worker.parent() is None)
+    check("运行中的线程登记到兜底集合",
+          worker in camera_dialog_module._DRAINING_GRABBERS)
+    host.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    QTest.qWait(800)
+    app.processEvents()
+    check("线程退出后从兜底集合移除",
+          worker not in camera_dialog_module._DRAINING_GRABBERS)
+
     print()
     print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
     if FAILS:

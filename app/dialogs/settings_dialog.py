@@ -32,7 +32,13 @@ from PySide6.QtWidgets import (
 
 from .. import audio as audio_module
 from ..tray import TRAY_MENU_ITEMS, sanitize_tray_menu_items
-from ..widgets.fluent_chrome import MATERIALS, normalize_material
+from ..widgets.fluent_chrome import (
+    DEFAULT_STRENGTH,
+    MATERIALS,
+    MAX_STRENGTH,
+    normalize_material,
+    normalize_strength,
+)
 from .. import autostart, updater
 from ..theme import ACCENT_PRESETS, available_fonts, theme
 from ..workers import run_async
@@ -129,6 +135,7 @@ class SettingsDialog(QDialog):
     board_restore_changed = Signal(bool)
     tray_menu_changed = Signal(list)
     window_material_changed = Signal(str)
+    window_material_strength_changed = Signal(int)
     autostart_changed = Signal(bool)
     update_ready = Signal(str)
     logout_requested = Signal()
@@ -157,6 +164,7 @@ class SettingsDialog(QDialog):
         autostart_enabled: bool | None = None,
         tray_menu_items: list[str] | None = None,
         window_material: str = "solid",
+        window_material_strength: int | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -191,9 +199,14 @@ class SettingsDialog(QDialog):
         self._board_restore = bool(board_restore)
         self._tray_menu_items = sanitize_tray_menu_items(tray_menu_items)
         self._window_material = normalize_material(window_material)
+        self._material_strength = normalize_strength(
+            window_material_strength, self._window_material
+        )
         self._autostart_enabled = (
             autostart.is_enabled() if autostart_enabled is None else bool(autostart_enabled)
         )
+        self._update_level = "idle"
+        self._hint_labels: list[QLabel] = []
         self._latest: updater.Release | None = None
         self._last_check_at = 0.0
         self._update_busy = False
@@ -254,6 +267,7 @@ class SettingsDialog(QDialog):
         head = QHBoxLayout()
         title = fluentqt.Label("设置", shell, fluentTypography=fluentqt.FontRole.BodyLargeStrong)
         title.setStyleSheet(f"font-size: 24px; font-weight: 600; color: {theme().palette.text};")
+        self._title_label = title
         head.addWidget(title)
         head.addStretch(1)
         close_top = fluentqt.Button(shell)
@@ -359,7 +373,9 @@ class SettingsDialog(QDialog):
             button = fluentqt.ToggleButton(text, mode_host)
             button.setChecked(theme().mode == mode)
             button.setCursor(Qt.PointingHandCursor)
-            button.clicked.connect(lambda _c=False, m=mode: self.mode_changed.emit(m))
+            button.clicked.connect(
+                lambda _c=False, m=mode: (self.mode_changed.emit(m), self.apply_theme())
+            )
             self._mode_group.addButton(button)
             mode_row.addWidget(button)
         self._row(group, "主题模式", "深色或浅色界面", mode_host)
@@ -373,7 +389,9 @@ class SettingsDialog(QDialog):
         for name, color in ACCENT_PRESETS.items():
             swatch = _ColorSwatch(name.strip(), color, accent_host)
             swatch.setChecked(name == theme().accent_name)
-            swatch.clicked.connect(lambda _c=False, n=name: self.accent_changed.emit(n))
+            swatch.clicked.connect(
+                lambda _c=False, n=name: (self.accent_changed.emit(n), self.apply_theme())
+            )
             self._accent_group.addButton(swatch)
             accent_row.addWidget(swatch)
         self._row(group, "主题色", "按钮与高亮使用的强调色", accent_host)
@@ -398,6 +416,32 @@ class SettingsDialog(QDialog):
             self._material_buttons[key] = button
             material_row.addWidget(button)
         self._row(group, "窗口材质", "毛玻璃材质：云母 / 亚克力", material_host)
+
+        strength_host = QWidget()
+        strength_row = QHBoxLayout(strength_host)
+        strength_row.setContentsMargins(0, 0, 0, 0)
+        strength_row.setSpacing(8)
+        self._material_strength_slider = fluentqt.Slider(Qt.Horizontal, strength_host)
+        self._material_strength_slider.setRange(0, MAX_STRENGTH)
+        self._material_strength_slider.setSingleStep(5)
+        self._material_strength_slider.setPageStep(10)
+        self._material_strength_slider.setValue(self._material_strength)
+        self._material_strength_slider.setFixedWidth(130)
+        self._material_strength_slider.setToolTip(
+            "底板的通透程度：0% 是纯色，越高越能透出系统毛玻璃材质。\n"
+            "调太高时，打开对话框窗口失焦可能会看到亮度轻微变化。"
+        )
+        self._material_strength_slider.valueChanged.connect(self._on_material_strength)
+        strength_row.addWidget(self._material_strength_slider)
+        self._material_strength_label = fluentqt.Label(
+            f"{self._material_strength}%", strength_host
+        )
+        self._material_strength_label.setMinimumWidth(44)
+        strength_row.addWidget(self._material_strength_label)
+        self._material_strength_card = self._row(
+            group, "材质通透度", "0% 纯色，越高越透", strength_host
+        )
+        self._sync_material_strength_state()
 
         self._font_combo = fluentqt.ComboBox(self)
         self._font_combo.setMinimumWidth(160)
@@ -493,6 +537,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(card)
 
     def _set_update_status(self, text: str, level: str = "idle") -> None:
+        self._update_level = level
         palette = theme().palette
         colour = {
             "ok": palette.ok,
@@ -772,12 +817,14 @@ class SettingsDialog(QDialog):
             f"font-size: 13px; font-weight: 600; color: {theme().palette.text};"
             " background: transparent;"
         )
+        self._tray_title = title
         box.addWidget(title)
         hint = QLabel("勾选要出现在托盘右键菜单里的条目；「退出」始终显示。改完立即生效。", card)
         hint.setStyleSheet(
             f"font-size: 11px; color: {theme().palette.text_3}; background: transparent;"
         )
         hint.setWordWrap(True)
+        self._tray_hint = hint
         box.addWidget(hint)
 
         grid_host = QWidget(card)
@@ -926,7 +973,35 @@ class SettingsDialog(QDialog):
         label = fluentqt.Label(text, parent)
         label.setWordWrap(True)
         label.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
+        if not hasattr(self, "_hint_labels"):
+            self._hint_labels = []
+        self._hint_labels.append(label)
         return label
+
+    def apply_theme(self) -> None:
+        """在设置窗口里切深浅色时，刷新那些写死颜色、不会自动跟主题的标签。"""
+        palette = theme().palette
+        self._title_label.setStyleSheet(
+            f"font-size: 24px; font-weight: 600; color: {palette.text};"
+        )
+        if hasattr(self, "_tray_title"):
+            self._tray_title.setStyleSheet(
+                f"font-size: 13px; font-weight: 600; color: {palette.text};"
+                " background: transparent;"
+            )
+            self._tray_hint.setStyleSheet(
+                f"font-size: 11px; color: {palette.text_3}; background: transparent;"
+            )
+        for label in self._hint_labels:
+            label.setStyleSheet(f"color: {palette.text_3}; font-size: 12px;")
+        if hasattr(self, "_update_status"):
+            colour = {
+                "ok": palette.ok,
+                "warn": palette.warn,
+                "error": palette.danger,
+            }.get(getattr(self, "_update_level", "idle"), palette.text_3)
+            self._update_status.setStyleSheet(f"color: {colour};")
+        self.update()
 
     def _fit_to_screen(self) -> None:
         content = self._scroll.widget()
@@ -958,7 +1033,26 @@ class SettingsDialog(QDialog):
         if material == self._window_material:
             return
         self._window_material = material
+        # 换材质回到该材质的默认通透度
+        self._material_strength = DEFAULT_STRENGTH.get(material, 0)
+        self._material_strength_slider.blockSignals(True)
+        self._material_strength_slider.setValue(self._material_strength)
+        self._material_strength_slider.blockSignals(False)
+        self._material_strength_label.setText(f"{self._material_strength}%")
+        self._sync_material_strength_state()
         self.window_material_changed.emit(material)
+
+    def _sync_material_strength_state(self) -> None:
+        """纯色没有通透度可调，整行置灰。"""
+        enabled = self._window_material != "solid"
+        self._material_strength_slider.setEnabled(enabled)
+        if hasattr(self, "_material_strength_card"):
+            self._material_strength_card.setEnabled(enabled)
+
+    def _on_material_strength(self, value: int) -> None:
+        self._material_strength = int(value)
+        self._material_strength_label.setText(f"{self._material_strength}%")
+        self.window_material_strength_changed.emit(self._material_strength)
 
     def _on_motion_toggled(self, checked: bool) -> None:
         self._motion_enabled = bool(checked)

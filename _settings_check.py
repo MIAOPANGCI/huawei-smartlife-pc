@@ -229,6 +229,20 @@ def main() -> int:
     material_dialog._material_buttons["solid"].click()
     app.processEvents()
     check("点纯色发出信号", material_picks == ["acrylic", "solid"])
+    check("纯色时通透度锁定为 0", material_dialog._material_strength == 0)
+    check("纯色时通透度滑块禁用",
+          material_dialog._material_strength_slider.isEnabled() is False)
+    material_dialog._material_buttons["mica"].click()
+    app.processEvents()
+    check("切到云母恢复默认通透度 50", material_dialog._material_strength == 50)
+    check("云母时通透度滑块可用",
+          material_dialog._material_strength_slider.isEnabled() is True)
+    strength_picks: list[int] = []
+    material_dialog.window_material_strength_changed.connect(strength_picks.append)
+    material_dialog._material_strength_slider.setValue(70)
+    app.processEvents()
+    check("拖通透度发信号", strength_picks == [70])
+    check("通透度标签跟着变", material_dialog._material_strength_label.text() == "70%")
     material_dialog.close()
 
     from app.widgets import motion as motion_module  # noqa: E402
@@ -375,9 +389,18 @@ def main() -> int:
     check("材质应用到窗口",
           hidden.backdropEffect() == _fluentqt2.BackdropEffect.Acrylic)
     check("底板同步材质", hidden._backdrop_widget._material == "acrylic")
+    hidden._set_window_material_strength(70)
+    check("通透度写进设置", hidden._settings.get("window_material_strength") == 70)
+    check("通透度应用到窗口底板", hidden._backdrop_widget._strength == 70)
+    check("通透度让底板半透明",
+          hidden._backdrop_widget._material == "acrylic")
+    hidden._set_window_material_strength(999)
+    check("通透度超过上限被夹住", hidden._settings.get("window_material_strength") == 90)
+    check("上限通透度应用到底板", hidden._backdrop_widget._strength == 90)
     hidden._set_window_material("乱填")
     check("非法材质回退纯色", hidden._settings.get("window_material") == "solid")
     check("纯色回到 Solid", hidden.backdropEffect() == _fluentqt2.BackdropEffect.Solid)
+    check("换材质清掉自定义通透度", "window_material_strength" not in hidden._settings)
     hidden._settings.pop("window_material", None)
 
     # 字体：写设置 + 应用到整个应用 + 写进样式表

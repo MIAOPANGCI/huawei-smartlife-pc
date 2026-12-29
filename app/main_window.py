@@ -48,6 +48,7 @@ from .widgets.fluent_chrome import (
     apply_window_material,
     install_titlebar_backdrop,
     normalize_material,
+    normalize_strength,
 )
 from .widgets.title_bar import TitleBar
 from .widgets.toast import ToastHost
@@ -695,7 +696,11 @@ class MainWindow(fluentqt.Window):
         # 焦点）对不上，这就是"点保存后 python has stopped working"的来源。
         # 定位不靠父窗口——exec 前手动搬到屏幕中央，所以主窗口最小化也不影响。
         dialog = DevicePickerDialog(title, all_devices, selected, max_count, self)
-        apply_window_material(dialog, self._current_window_material())
+        apply_window_material(
+            dialog,
+            self._current_window_material(),
+            self._settings.get("window_material_strength"),
+        )
         dialog.adjustSize()
         self._center_dialog_on_screen(dialog)
 
@@ -1098,13 +1103,16 @@ class MainWindow(fluentqt.Window):
         app.setStyleSheet(build_qss(theme().palette))
         self.title_bar.set_theme_icon(theme().mode == "dark")
         self.title_bar.refresh_icons()
-        self.dashboard.refresh_icons()
+        self.dashboard.apply_theme()
         if hasattr(self, "tray_panel"):
             self.tray_panel.refresh_icons()
             self.board.refresh_icons()
             if self._camera_popup is not None:
                 self._camera_popup.refresh_icons()
         self.login_page.apply_theme()
+        dialog = getattr(self, "_device_dialog", None)
+        if dialog is not None and dialog.isVisible() and hasattr(dialog, "apply_theme"):
+            dialog.apply_theme()
         # 自绘控件需要主动重绘（FluentQt 内部某些视图的 update 带参数，容错跳过）
         for widget in self.findChildren(QWidget):
             try:
@@ -1117,8 +1125,6 @@ class MainWindow(fluentqt.Window):
         self._settings["mode"] = mode
         self._save_settings()
         self._apply_theme()
-        if self._device_dialog is not None:
-            self._device_dialog.update()
 
     def _set_accent(self, name: str) -> None:
         theme().set_accent(name)
@@ -1155,6 +1161,7 @@ class MainWindow(fluentqt.Window):
             board_restore=bool(self._settings.get("board_restore", True)),
             tray_menu_items=self._tray_menu_items(),
             window_material=self._current_window_material(),
+            window_material_strength=self._current_material_strength(),
             parent=self,
         )
         dialog.mode_changed.connect(self._set_mode)
@@ -1177,6 +1184,7 @@ class MainWindow(fluentqt.Window):
         dialog.board_restore_changed.connect(self._set_board_restore)
         dialog.tray_menu_changed.connect(self._set_tray_menu_items)
         dialog.window_material_changed.connect(self._set_window_material)
+        dialog.window_material_strength_changed.connect(self._set_window_material_strength)
         dialog.update_ready.connect(self._on_update_ready)
         dialog.autostart_changed.connect(
             lambda enabled: self._set_autostart(dialog, enabled)
@@ -1197,15 +1205,34 @@ class MainWindow(fluentqt.Window):
     def _current_window_material(self) -> str:
         return normalize_material(self._settings.get("window_material"))
 
+    def _current_material_strength(self) -> int:
+        return normalize_strength(
+            self._settings.get("window_material_strength"),
+            self._current_window_material(),
+        )
+
     def _apply_window_material(self) -> None:
-        apply_window_material(self, self._current_window_material())
+        apply_window_material(
+            self,
+            self._current_window_material(),
+            self._settings.get("window_material_strength"),
+        )
 
     def _set_window_material(self, name: str) -> None:
         material = normalize_material(name)
         self._settings["window_material"] = material
+        # 换材质时回到该材质的默认通透度（除非用户随后又拖了滑块）
+        self._settings.pop("window_material_strength", None)
         self._save_settings()
         self._apply_window_material()
         _LOGGER.info("窗口材质：%s", material)
+
+    def _set_window_material_strength(self, value: int) -> None:
+        material = self._current_window_material()
+        strength = normalize_strength(value, material)
+        self._settings["window_material_strength"] = strength
+        self._save_settings()
+        apply_window_material(self, material, strength)
 
     def _set_raw_protocol(self, enabled: bool) -> None:
         """日志显示原始报文：存盘、通知控制器，并把遥测展开。

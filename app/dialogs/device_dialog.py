@@ -197,6 +197,7 @@ class DeviceDialog(QDialog):
 
         title = fluentqt.Label("设备控制", bar, fluentTypography=fluentqt.FontRole.BodyStrong)
         title.setStyleSheet(f"font-size: 14px; color: {theme().palette.text};")
+        self._title_label = title
         layout.addWidget(title)
         layout.addStretch(1)
 
@@ -481,6 +482,24 @@ class DeviceDialog(QDialog):
     @property
     def dev_id(self) -> str:
         return self._device.dev_id
+
+    def apply_theme(self) -> None:
+        """主题切换时刷新调色板写死的文字色，并重建属性区（内联样式都是构造时定的）。"""
+        palette = theme().palette
+        if hasattr(self, "_title_label"):
+            self._title_label.setStyleSheet(f"font-size: 14px; color: {palette.text};")
+        self._name.setStyleSheet(
+            f"font-size: 20px; font-weight: 600; color: {palette.text};"
+        )
+        self._meta.setStyleSheet(f"font-size: 12px; color: {palette.text_2};")
+        self._detail.setStyleSheet(f"font-size: 12px; color: {palette.text_3};")
+        if hasattr(self, "_hint"):
+            self._hint.setStyleSheet(f"color: {palette.text_3}; font-size: 12px;")
+        try:
+            self._rebuild_properties(device_spec.build_service_specs(self._device))
+        except Exception:  # noqa: BLE001 - 主题刷新失败不能影响详情窗
+            pass
+        self.update()
 
     def reload(self, device: Device) -> None:
         """整体刷新：头部信息 + 按需重建属性区。"""

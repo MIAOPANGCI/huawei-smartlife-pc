@@ -114,6 +114,10 @@ class DeviceCard(QFrame):
         self.setProperty("offline", "true" if online is False else "false")
         self._refresh_style()
 
+    def apply_theme(self) -> None:
+        """主题切换后刷新卡片上的文字色（_refresh_style 读的是当前调色板）。"""
+        self._refresh_style()
+
     def _refresh_style(self) -> None:
         palette = theme().palette
         offline = self.property("offline") == "true"

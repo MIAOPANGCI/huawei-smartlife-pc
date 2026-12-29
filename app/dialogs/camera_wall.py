@@ -37,7 +37,7 @@ from ..widgets.glyph_icons import make_icon
 from ..widgets.repaint_guard import RepaintGuard
 from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
-from .camera_dialog import FrameGrabber, VideoView, have_opencv
+from .camera_dialog import FrameGrabber, VideoView, have_opencv, release_grabber
 
 MAX_TILES = 9
 
@@ -178,13 +178,9 @@ class _Tile(QFrame):
         self._grabber = None
         if grabber is None:
             return
-        grabber.stop()
-        # 多路一起关时别阻塞 UI：不 terminate（强杀会跳过 capture.release()，
-        # 连接一直挂在摄像头上），让它自己退出后自回收
-        if grabber.isRunning():
-            grabber.finished.connect(grabber.deleteLater)
-        else:
-            grabber.deleteLater()
+        # 多路一起关时别阻塞 UI；线程还在跑时脱离 tile 由 release_grabber 兜住，
+        # 否则 tile.deleteLater 会把仍在运行的 QThread 一起析构 → 进程直接中止
+        release_grabber(grabber)
 
     # ---- 回调 ----
     def _on_frame(self, image: QImage) -> None:
@@ -483,7 +479,10 @@ class CameraWall(QDialog):
             if key not in wanted:
                 tile = self._tiles.pop(key)
                 tile.stop()
-                tile.setParent(None)
+                # 必须先移出网格：setParent(None) 原来顺带做了这件事，
+                # 换成 hide 后旧格子还留在 QGridLayout 里，后面排布会多出一格
+                self._grid.removeWidget(tile)
+                tile.hide()
                 tile.deleteLater()
 
         if not wanted:
