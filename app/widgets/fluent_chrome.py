@@ -39,6 +39,19 @@ DEFAULT_STRENGTH: dict[str, int] = {
 MAX_STRENGTH = 90
 
 
+# 当前生效的窗口材质（设备卡片等需要知道是否处在毛玻璃模式下来决定用半透明底）
+_CURRENT_MATERIAL = DEFAULT_MATERIAL
+_CURRENT_STRENGTH = 0
+
+
+def material_active() -> bool:
+    return _CURRENT_MATERIAL != "solid"
+
+
+def current_material_state() -> tuple[str, int]:
+    return _CURRENT_MATERIAL, _CURRENT_STRENGTH
+
+
 def normalize_material(name: str | None) -> str:
     text = str(name or "").strip().lower()
     return text if text in DEFAULT_STRENGTH else DEFAULT_MATERIAL
@@ -162,6 +175,9 @@ def apply_window_material(window, material: str, strength: int | None = None) ->
     bar_layer = getattr(window, "_chrome_backdrop", None)
     if bar_layer is not None and hasattr(bar_layer, "set_material"):
         bar_layer.set_material(material, strength)
+    global _CURRENT_MATERIAL, _CURRENT_STRENGTH
+    _CURRENT_MATERIAL = material
+    _CURRENT_STRENGTH = strength
     window._applied_material = material  # noqa: SLF001 - 读材质用
     window._applied_strength = strength  # noqa: SLF001
     return material

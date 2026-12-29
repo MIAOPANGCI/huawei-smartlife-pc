@@ -176,6 +176,10 @@ class MainWindow(fluentqt.Window):
         super().resizeEvent(event)
         if hasattr(self, "toast"):
             self.toast._reposition()
+        dialog = getattr(self, "_device_dialog", None)
+        if dialog is not None and dialog.isVisible():
+            if hasattr(dialog, "_keep_inside_parent"):
+                dialog._keep_inside_parent()
 
     # ==================================================================
     # 托盘 / 托盘面板 / 桌面挂件
@@ -919,10 +923,12 @@ class MainWindow(fluentqt.Window):
             self._device_dialog.close()
             self._device_dialog = None
 
+        host = getattr(self, "_backdrop_widget", None) or self
         dialog = DeviceDialog(
             device,
-            self,
+            host,
             show_advanced=bool(self._settings.get("device_advanced")),
+            embedded=True,
         )
         dialog.command_requested.connect(self._on_device_command)
         dialog.query_requested.connect(self.controller.query_service)
@@ -932,7 +938,8 @@ class MainWindow(fluentqt.Window):
         dialog.finished.connect(self._on_dialog_finished)
         self._device_dialog = dialog
         dialog.show()
-        self._center_dialog(dialog)
+        dialog.raise_()
+        self._place_device_dialog(dialog)
         self.controller.refresh_device_state(dev_id)
 
     def _set_device_advanced(self, enabled: bool) -> None:
@@ -955,8 +962,20 @@ class MainWindow(fluentqt.Window):
             geo.y() + max(0, (geo.height() - dialog.height()) // 2),
         )
 
+    def _place_device_dialog(self, dialog) -> None:
+        """把嵌入在主窗口里的详情窗放到内容区正中。"""
+        host = dialog.parentWidget()
+        if host is None or not getattr(dialog, "_embedded", False):
+            return
+        x = max(0, (host.width() - dialog.width()) // 2)
+        y = max(0, (host.height() - dialog.height()) // 2)
+        dialog.move(x, y)
+
     def _on_dialog_finished(self, _result: int) -> None:
+        dialog = self._device_dialog
         self._device_dialog = None
+        if dialog is not None and getattr(dialog, "_embedded", False):
+            dialog.deleteLater()
 
     def _on_device_command(self, dev_id: str, sid: str, data: dict, overrides: dict) -> None:
         self.controller.send_command(dev_id, sid, data, **overrides)
@@ -1217,6 +1236,9 @@ class MainWindow(fluentqt.Window):
             self._current_window_material(),
             self._settings.get("window_material_strength"),
         )
+        if hasattr(self, "dashboard"):
+            # 卡片底色跟材质走（云母/亚克力下半透明玻璃底）
+            self.dashboard.apply_theme()
 
     def _set_window_material(self, name: str) -> None:
         material = normalize_material(name)

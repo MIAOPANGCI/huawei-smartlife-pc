@@ -384,11 +384,14 @@ def main() -> int:
     # 窗口材质：写设置 + 应用到 Fluent 窗口与底板
     import fluentqt as _fluentqt2  # noqa: E402
 
+    from app.widgets import fluent_chrome as chrome_module  # noqa: E402
+
     hidden._set_window_material("acrylic")
     check("材质写进设置", hidden._settings.get("window_material") == "acrylic")
     check("材质应用到窗口",
           hidden.backdropEffect() == _fluentqt2.BackdropEffect.Acrylic)
     check("底板同步材质", hidden._backdrop_widget._material == "acrylic")
+    check("材质状态供卡片查询", chrome_module.material_active() is True)
     hidden._set_window_material_strength(70)
     check("通透度写进设置", hidden._settings.get("window_material_strength") == 70)
     check("通透度应用到窗口底板", hidden._backdrop_widget._strength == 70)
@@ -401,6 +404,7 @@ def main() -> int:
     check("非法材质回退纯色", hidden._settings.get("window_material") == "solid")
     check("纯色回到 Solid", hidden.backdropEffect() == _fluentqt2.BackdropEffect.Solid)
     check("换材质清掉自定义通透度", "window_material_strength" not in hidden._settings)
+    check("回纯色后卡片走实色底", chrome_module.material_active() is False)
     hidden._settings.pop("window_material", None)
 
     # 字体：写设置 + 应用到整个应用 + 写进样式表

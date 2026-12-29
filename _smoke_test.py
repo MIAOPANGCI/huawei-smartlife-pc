@@ -199,6 +199,10 @@ def main() -> int:
     dialog = window._device_dialog
     check("详情弹窗创建", dialog is not None and dialog.isVisible())
     check("详情弹窗指向正确设备", dialog.dev_id == "dev-heater")
+    check(
+        "详情窗嵌在主窗口内（不另起顶层窗，主窗口材质不失活）",
+        dialog.isWindow() is False and dialog.parentWidget() is window._backdrop_widget,
+    )
     # 主开关存在
     check("详情弹窗识别主开关", dialog._power_box.isVisible() is not False)
 

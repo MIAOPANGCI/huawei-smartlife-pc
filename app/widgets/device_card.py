@@ -27,6 +27,7 @@ from huawei_smartlife.models import Device
 from .. import device_spec
 from ..device_spec import switch_state_of
 from ..theme import theme, to_qcolor
+from . import fluent_chrome
 from .controls import PowerButton
 from .icons import DeviceGlyph
 from .labels import ElidedLabel
@@ -161,7 +162,33 @@ class DeviceCard(QFrame):
         path = QPainterPath()
         path.addRoundedRect(float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 8, 8)
 
-        if selected:
+        if fluent_chrome.material_active():
+            # 云母 / 亚克力模式：卡片用半透明玻璃底（WinUI 的 LayerFill），
+            # 让底下的系统材质透出来，而不是一块不透明的灰块
+            if palette.mode == "dark":
+                if selected:
+                    fill = QColor(255, 255, 255, 36)
+                    border = to_qcolor(palette.accent)
+                elif self._hovered:
+                    fill = QColor(255, 255, 255, 26)
+                    border = QColor(255, 255, 255, 42)
+                else:
+                    fill = QColor(255, 255, 255, 16)
+                    border = QColor(255, 255, 255, 26)
+            else:
+                if selected:
+                    fill = QColor(palette.surface_3)
+                    fill.setAlpha(225)
+                    border = to_qcolor(palette.accent)
+                elif self._hovered:
+                    fill = QColor(palette.surface)
+                    fill.setAlpha(235)
+                    border = to_qcolor(palette.border)
+                else:
+                    fill = QColor(palette.surface)
+                    fill.setAlpha(185)
+                    border = to_qcolor(palette.card_border)
+        elif selected:
             # 选中 = 提亮一档底色 + 2px 强调色描边。
             # 别拿 accent_soft（18% 半透明强调色）铺满整张卡：深色底上叠出来
             # 是发暗的猪肝红，看着像"黑乎乎"的脏块。

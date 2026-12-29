@@ -116,8 +116,10 @@ class DeviceDialog(QDialog):
         device: Device,
         parent: QWidget | None = None,
         show_advanced: bool = False,
+        embedded: bool = False,
     ) -> None:
         super().__init__(parent)
+        self._embedded = bool(embedded)
         self._device = device
         # 「显示高级信息」：默认关。关着的时候只留用户能动手操作的控件，
         # 以及温度/电量这类日常指标；只读服务（电量统计、网络信息、故障检测）
@@ -130,9 +132,14 @@ class DeviceDialog(QDialog):
         self._empty_hint: QLabel | None = None
 
         self.setWindowTitle(f"设备 · {device.name}")
-        self.setWindowFlags(
-            Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
-        )
+        if self._embedded:
+            # 嵌进主窗口内容区：主窗口保持激活态，云母/亚克力材质不会因为
+            # 弹出独立顶层窗而失活变回不透明
+            self.setWindowFlags(Qt.Widget)
+        else:
+            self.setWindowFlags(
+                Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
+            )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.resize(560, 520)
         self._build()
@@ -223,7 +230,12 @@ class DeviceDialog(QDialog):
 
     def _bar_move(self, event) -> None:
         if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            target = event.globalPosition().toPoint() - self._drag_offset
+            if self._embedded and self.parentWidget() is not None:
+                host = self.parentWidget()
+                target.setX(max(0, min(target.x(), max(0, host.width() - self.width()))))
+                target.setY(max(0, min(target.y(), max(0, host.height() - self.height()))))
+            self.move(target)
             event.accept()
 
     def _bar_release(self, event) -> None:
@@ -382,6 +394,17 @@ class DeviceDialog(QDialog):
         if self._show_advanced and self._command_panel.isVisible():
             chrome += self._command_panel.sizeHint().height()
         self.resize(560, max(380, min(700, chrome + body + 18)))
+        self._keep_inside_parent()
+
+    def _keep_inside_parent(self) -> None:
+        """嵌入模式下高度变化后别跑出主窗口。"""
+        if not self._embedded or self.parentWidget() is None:
+            return
+        host = self.parentWidget()
+        x = max(0, min(self.x(), max(0, host.width() - self.width())))
+        y = max(0, min(self.y(), max(0, host.height() - self.height())))
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
 
     # ---------- 高级信息 ----------
     def _apply_advanced(self, rebuild: bool = False) -> None:
