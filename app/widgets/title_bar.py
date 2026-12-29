@@ -1,23 +1,29 @@
-"""无边框窗口的自绘标题栏（参考 MiHome-Windows 的标题栏交互）。
+"""主窗口标题栏内容（放进 FluentQt Window 的系统标题栏区域）。
 
-功能：拖动移动、双击最大化/还原、最小化、最大化、关闭。
-图标全部用 QPainter 自绘生成（见 glyph_icons），不依赖系统图标字体。
+窗口外壳改用 FluentQt 的 ``Window``：拖动、最小化/最大化/关闭按钮、圆角与
+Mica 背景都由它提供，这里只负责应用自己的内容——品牌标记、标题/副标题、
+主题切换与设置入口。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..theme import theme
 from .glyph_icons import make_icon
+
+try:  # FluentQt 是可选依赖（旧环境里没有时退回普通按钮）
+    import fluentqt
+except Exception:  # noqa: BLE001
+    fluentqt = None  # type: ignore[assignment]
 
 
 class _Logo(QWidget):
     """品牌标记：圆角方块 + 强调色。"""
 
-    def __init__(self, size: int = 26, parent: QWidget | None = None) -> None:
+    def __init__(self, size: int = 22, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._size = size
         self.setFixedSize(size, size)
@@ -29,10 +35,9 @@ class _Logo(QWidget):
         rect = self.rect().adjusted(0, 0, -1, -1)
         path = QPainterPath()
         path.addRoundedRect(
-            float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 8, 8
+            float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 6, 6
         )
         painter.fillPath(path, QColor(palette.accent))
-
         painter.setPen(QColor(palette.on_accent))
         font = QFont(self.font())
         font.setPointSizeF(self._size * 0.44)
@@ -43,7 +48,7 @@ class _Logo(QWidget):
 
 
 class TitleBar(QWidget):
-    """窗口标题栏。宿主窗口负责实际的最小化/最大化/关闭。"""
+    """Fluent 标题栏里的应用内容区。"""
 
     minimize_requested = Signal()
     maximize_requested = Signal()
@@ -55,67 +60,65 @@ class TitleBar(QWidget):
         self, parent: QWidget, title: str = "华为智慧生活", subtitle: str = "PC 控制台"
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("TitleBar")
-        self.setFixedHeight(46)
-        self._drag_offset: QPoint | None = None
-        self._icon_targets: list[tuple[QPushButton, str]] = []
+        self.setObjectName("AppTitleBar")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self._icon_targets: list[tuple[object, str]] = []
         self._build(title, subtitle)
         self.refresh_icons()
 
     def _build(self, title: str, subtitle: str) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 8, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 0, 8, 0)
+        layout.setSpacing(8)
 
-        layout.addWidget(_Logo(26), 0, Qt.AlignVCenter)
+        layout.addWidget(_Logo(20), 0, Qt.AlignVCenter)
 
-        text_box = QVBoxLayout()
-        text_box.setContentsMargins(0, 0, 0, 0)
-        text_box.setSpacing(0)
         self._title = QLabel(title)
-        self._title.setObjectName("AppTitle")
+        self._title.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
+        layout.addWidget(self._title, 0, Qt.AlignVCenter)
         self._subtitle = QLabel(subtitle)
         self._subtitle.setObjectName("AppSubTitle")
-        text_box.addWidget(self._title)
-        text_box.addWidget(self._subtitle)
-        layout.addLayout(text_box)
+        self._subtitle.setStyleSheet("font-size: 12px; background: transparent;")
+        layout.addWidget(self._subtitle, 0, Qt.AlignVCenter)
         layout.addStretch(1)
 
         self._theme_btn = self._icon_button("moon", "切换深色 / 浅色主题")
         self._theme_btn.clicked.connect(self.theme_toggle_requested.emit)
         layout.addWidget(self._theme_btn, 0, Qt.AlignVCenter)
 
-        layout.addSpacing(6)
-        self._min_btn = self._icon_button("minimize", "最小化")
-        self._min_btn.clicked.connect(self.minimize_requested.emit)
-        layout.addWidget(self._min_btn, 0, Qt.AlignVCenter)
+        self._settings_btn = self._icon_button("settings", "设置")
+        self._settings_btn.clicked.connect(self.settings_requested.emit)
+        layout.addWidget(self._settings_btn, 0, Qt.AlignVCenter)
 
-        self._max_btn = self._icon_button("maximize", "最大化")
-        self._max_btn.clicked.connect(self.maximize_requested.emit)
-        layout.addWidget(self._max_btn, 0, Qt.AlignVCenter)
+    def _icon_button(self, name: str, tooltip: str):
+        if fluentqt is not None:
+            button = fluentqt.Button(self)
+            button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        else:  # pragma: no cover - 旧环境兜底
+            from PySide6.QtWidgets import QPushButton
 
-        self._close_btn = self._icon_button("close", "关闭", close=True)
-        self._close_btn.clicked.connect(self.close_requested.emit)
-        layout.addWidget(self._close_btn, 0, Qt.AlignVCenter)
-
-    def _icon_button(self, name: str, tooltip: str, close: bool = False) -> QPushButton:
-        button = QPushButton()
-        button.setObjectName("TitleButtonClose" if close else "TitleButton")
+            button = QPushButton(self)
+            button.setFlat(True)
         button.setToolTip(tooltip)
-        button.setFixedSize(34, 30)
+        button.setFixedSize(32, 28)
         button.setIconSize(QSize(16, 16))
         button.setCursor(Qt.PointingHandCursor)
-        button.setFlat(True)
         self._icon_targets.append((button, name))
         return button
 
     # ---------- 图标 ----------
     def refresh_icons(self) -> None:
-        color = theme().palette.text_2
+        palette = theme().palette
+        self._title.setStyleSheet(
+            f"font-size: 13px; font-weight: 600; color: {palette.text}; background: transparent;"
+        )
+        self._subtitle.setStyleSheet(
+            f"font-size: 12px; color: {palette.text_3}; background: transparent;"
+        )
         for button, name in self._icon_targets:
-            button.setIcon(make_icon(name, color, 16, width=1.4))
+            button.setIcon(make_icon(name, palette.text_2, 16, width=1.4))
 
-    def _set_icon(self, button: QPushButton, name: str) -> None:
+    def _set_icon(self, button, name: str) -> None:
         for index, (target, _old) in enumerate(self._icon_targets):
             if target is button:
                 self._icon_targets[index] = (button, name)
@@ -128,47 +131,14 @@ class TitleBar(QWidget):
         self._theme_btn.setToolTip("切换到浅色主题" if dark else "切换到深色主题")
 
     def set_maximized(self, maximized: bool) -> None:
-        self._set_icon(self._max_btn, "restore" if maximized else "maximize")
-        self._max_btn.setToolTip("还原" if maximized else "最大化")
+        value = "true" if maximized else "false"
+        self.setProperty("winMaximized", value)
+        self._settings_btn.setVisible(True)
 
     def set_subtitle(self, text: str) -> None:
         self._subtitle.setText(text)
 
     def set_controls_visible(self, visible: bool) -> None:
-        """保留接口：主题切换在登录页/主界面都可用，其余窗口按钮始终显示。"""
+        """保留接口：主题切换与设置入口始终可见。"""
         self._theme_btn.setVisible(True)
-
-    # ---------- 拖动 ----------
-    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt 接口
-        if event.button() == Qt.LeftButton:
-            window = self.window()
-            self._drag_offset = (
-                event.globalPosition().toPoint() - window.frameGeometry().topLeft()
-            )
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
-            window = self.window()
-            if window.isMaximized():
-                ratio = event.globalPosition().x() / max(1, window.width())
-                window.showNormal()
-                self._drag_offset = QPoint(int(window.width() * ratio), 20)
-                self.set_maximized(False)
-            window.move(event.globalPosition().toPoint() - self._drag_offset)
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        self._drag_offset = None
-        super().mouseReleaseEvent(event)
-
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.LeftButton:
-            self.maximize_requested.emit()
-            event.accept()
-            return
-        super().mouseDoubleClickEvent(event)
+        self._settings_btn.setVisible(True)

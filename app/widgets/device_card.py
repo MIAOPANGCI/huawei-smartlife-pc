@@ -1,17 +1,19 @@
-"""设备卡片：主界面网格中的单个设备。
+"""设备卡片（Fluent 风格）：主界面网格中的单个设备。
 
-布局对齐参考实现的横向小卡（图标 → 两行文字 → 电源键）：
+布局：
     ┌──────────────────────────────────┐
     │  ◯   设备名称            (电源)  │
     │      房间 · 在线                 │
     └──────────────────────────────────┘
-宽高由外层网格决定（宽度按窗口计算，高度固定 76）。
-点击卡片空白处 → 设备详情；点电源键 → 直接开关，不打开详情。
+宽高由外层网格决定（高度固定，宽度由看板按窗口宽度算）。
+点击卡片空白处 → 设备详情；点电源键 → 直接开关。
+外观自己画（不依赖 QSS），这样换主题只需要重绘。
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,11 +26,12 @@ from huawei_smartlife.models import Device
 
 from .. import device_spec
 from ..device_spec import switch_state_of
+from ..theme import theme
 from .controls import PowerButton
 from .icons import DeviceGlyph
 from .labels import ElidedLabel
 
-CARD_HEIGHT = 76
+CARD_HEIGHT = 80
 CARD_MIN_WIDTH = 190
 _POWER_SIZE = 30
 
@@ -42,7 +45,7 @@ class DeviceCard(QFrame):
     def __init__(self, device: Device, width: int = 232, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._dev_id = device.dev_id
-        self.setObjectName("Card")
+        self._hovered = False
         self.setFixedHeight(CARD_HEIGHT)
         self.setFixedWidth(width)
         self.setCursor(Qt.PointingHandCursor)
@@ -57,24 +60,24 @@ class DeviceCard(QFrame):
     # ---------- 构建 ----------
     def _build(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 12, 0)
-        layout.setSpacing(11)
+        layout.setContentsMargins(16, 0, 14, 0)
+        layout.setSpacing(12)
 
-        self._glyph = DeviceGlyph("generic", 26, True)
+        self._glyph = DeviceGlyph("generic", 28, True)
         layout.addWidget(self._glyph, 0, Qt.AlignVCenter)
 
         text_host = QWidget()
+        text_host.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        text_host.setStyleSheet("background: transparent;")
         text_box = QVBoxLayout(text_host)
         text_box.setContentsMargins(0, 0, 0, 0)
-        text_box.setSpacing(3)
+        text_box.setSpacing(2)
         text_box.addStretch(1)
 
         self._name = ElidedLabel("设备")
-        self._name.setObjectName("CardTitle")
         text_box.addWidget(self._name)
 
         self._meta = ElidedLabel("")
-        self._meta.setObjectName("Caption")
         text_box.addWidget(self._meta)
         text_box.addStretch(1)
 
@@ -106,16 +109,21 @@ class DeviceCard(QFrame):
             self._power.set_state(switch_state_of(found[2]))
             self._power.setVisible(True)
         else:
-            # 无开关能力的设备（路由、手环、传感器）不显示电源键
             self._power.setVisible(False)
 
         self.setProperty("offline", "true" if online is False else "false")
         self._refresh_style()
 
     def _refresh_style(self) -> None:
-        style = self.style()
-        style.unpolish(self)
-        style.polish(self)
+        palette = theme().palette
+        offline = self.property("offline") == "true"
+        self._name.setStyleSheet(
+            f"color: {palette.text_3 if offline else palette.text};"
+            "font-size: 14px; font-weight: 600; background: transparent;"
+        )
+        self._meta.setStyleSheet(
+            f"color: {palette.text_3}; font-size: 12px; background: transparent;"
+        )
         self.update()
 
     def set_selected(self, selected: bool) -> None:
@@ -123,18 +131,50 @@ class DeviceCard(QFrame):
         if self.property("selected") == value:
             return
         self.setProperty("selected", value)
-        self._refresh_style()
+        self.update()
 
     @property
     def dev_id(self) -> str:
         return self._dev_id
+
+    # ---------- 绘制 ----------
+    def enterEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        palette = theme().palette
+        selected = self.property("selected") == "true"
+        rect = self.rect().adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 8, 8)
+
+        if selected:
+            fill = QColor(palette.accent_soft)
+            border = QColor(palette.accent)
+        elif self._hovered:
+            fill = QColor(palette.surface_3)
+            border = QColor(palette.border)
+        else:
+            fill = QColor(palette.surface)
+            border = QColor(palette.card_border)
+        painter.fillPath(path, fill)
+        pen = QPen(border, 1.4 if selected else 1.0)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
 
     # ---------- 交互 ----------
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit(self._dev_id)
         super().mouseReleaseEvent(event)
-
-    def enterEvent(self, event: QEvent) -> None:  # noqa: N802
-        self.setCursor(Qt.PointingHandCursor)
-        super().enterEvent(event)

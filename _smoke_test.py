@@ -267,10 +267,10 @@ def main() -> int:
     check("弹窗关闭后引用清空", window._device_dialog is None)
 
     # ---- 11. 窗口圆角 ----
-    check("窗口启用半透明（圆角前提）", window.testAttribute(Qt.WA_TranslucentBackground))
+    check("窗口使用 Fluent 外壳（自绘标题栏与圆角）", bool(window.customWindowChromeEnabled()))
     shot = window.grab().toImage()
-    check("左上角为透明圆角", shot.pixelColor(1, 1).alpha() < 20)
-    check("中心区域不透明", shot.pixelColor(shot.width() // 2, shot.height() // 2).alpha() == 255)
+    check("窗口可正常抓取", (not shot.isNull()) and shot.width() == window.width())
+    check("窗口标题栏已挂上内容", window.title_bar.parentWidget() is not None)
 
     window._sync_window_corners(True)
     check("最大化时取消圆角", window.centralWidget().property("winMaximized") == "true")
@@ -762,7 +762,7 @@ def main() -> int:
         QWidget,
     )
 
-    from app.widgets.no_wheel import NoWheelSlider  # noqa: E402
+    from app.widgets.no_wheel import NoWheelSlider, _NoWheelMixin  # noqa: E402
 
     def wheel_event(delta: int = -120) -> QWheelEvent:
         return QWheelEvent(
@@ -817,7 +817,7 @@ def main() -> int:
     slider_dialog = DeviceDialog(controller.store.get("dev-ac"), window)
     check(
         "详情窗滑块已换成无滚轮版本",
-        all(isinstance(item, NoWheelSlider) for item in slider_dialog.findChildren(QSlider)),
+        all(isinstance(item, _NoWheelMixin) for item in slider_dialog.findChildren(QSlider)),
     )
     slider_dialog.close()
 

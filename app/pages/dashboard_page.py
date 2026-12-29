@@ -1,19 +1,4 @@
-"""看板页：顶部筛选区 + 状态胶囊 + 设备卡片网格。
-
-结构对齐参考实现（MiHome-Windows）::
-
-    ┌──────────────────────────────────────────────────────────┐
-    │ 全部设备 ▾   共 17 台设备 · 12 台在线      🔍  ⟳  ▤  ⚙   │
-    │ [场景] [全部] [我的家] [父母家]                             │
-    │ ● 22.1°C   ● 66%   ● 开启 7   ● 离线 3                    │
-    ├──────────────────────────────────────────────────────────┤
-    │ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐      │
-    │ │ ◯ 客厅灯 ⏻│ │ ◯ 热水器 ⏻│ │ ◯ 空调   │ │ ◯ 路由   │      │
-    │ └──────────┘ └──────────┘ └──────────┘ └──────────┘      │
-    └──────────────────────────────────────────────────────────┘
-
-卡片宽度按窗口宽度动态计算，保证每行铺满且不出现半截卡片。
-"""
+"""看板页（Fluent 风格）：顶部筛选区 + 状态胶囊 + 设备卡片网格。"""
 
 from __future__ import annotations
 
@@ -21,22 +6,21 @@ import html
 from datetime import datetime
 
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QMenu,
     QPlainTextEdit,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
+
+import fluentqt
+from fluentqt.textfields import Label, LineEdit
 
 from huawei_smartlife.models import Device, Scene
 
@@ -51,30 +35,42 @@ from ..widgets.glyph_icons import make_icon
 _GRID_GAP = 14
 _CARD_MAX_WIDTH = 268
 
-# 卡片错峰出现：每张晚这么久，最多让前这么多张依次淡入。
-# 再多就不是"顺畅地出现"而是"等得烦"了，后面的直接显示。
 _STAGGER_MS = 22
 _STAGGER_MAX_CARDS = 12
 
 
 class _Chip(QFrame):
-    """顶部状态胶囊：小圆点 + 文本。"""
+    """顶部状态胶囊：圆角底 + 小圆点 + 文本。"""
 
     def __init__(self, text: str, color: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("Chip")
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 4, 11, 4)
-        layout.setSpacing(6)
+        self._text = text
+        self._color = color
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self._label = QLabel(text, self)
+        self._label.setStyleSheet(f"color: {theme().palette.text_2}; font-size: 12px;")
 
-        dot = QLabel()
-        dot.setFixedSize(6, 6)
-        dot.setStyleSheet(f"background: {color}; border-radius: 3px;")
-        layout.addWidget(dot, 0, Qt.AlignVCenter)
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        palette = theme().palette
+        rect = self.rect().adjusted(0, 0, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 11, 11)
+        painter.fillPath(path, QColor(palette.surface_2))
+        dot = QColor(self._color)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(dot)
+        painter.drawEllipse(10, self.height() // 2 - 3, 6, 6)
+        painter.end()
 
-        self._label = QLabel(text)
-        self._label.setObjectName("ChipText")
-        layout.addWidget(self._label, 0, Qt.AlignVCenter)
+    def sizeHint(self) -> QSize:  # noqa: N802
+        metrics = self._label.fontMetrics()
+        return QSize(28 + metrics.horizontalAdvance(self._text), 24)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._label.setGeometry(22, 0, self.width() - 26, self.height())
 
 
 class FlowContainer(QWidget):
@@ -102,7 +98,7 @@ class FlowContainer(QWidget):
             self.setMinimumHeight(needed)
 
 
-class SceneCard(QFrame):
+class SceneCard(fluentqt.Card):
     """场景卡片：名称 + 家庭 + 执行按钮。"""
 
     execute_requested = Signal(object)
@@ -110,36 +106,31 @@ class SceneCard(QFrame):
     def __init__(self, scene: Scene, home_name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._scene = scene
-        self.setObjectName("Card")
-        self.setFixedWidth(232)
-        self.setMinimumHeight(96)
+        self.setFixedWidth(240)
+        self.setMinimumHeight(100)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(6)
 
-        name = QLabel(scene.name or "未命名场景")
-        name.setObjectName("CardTitle")
+        name = Label(scene.name or "未命名场景", self, fluentTypography=fluentqt.FontRole.BodyStrong)
         name.setWordWrap(True)
         layout.addWidget(name)
 
-        meta = QLabel(home_name)
-        meta.setObjectName("Caption")
+        meta = Label(home_name, self)
+        meta.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
         layout.addWidget(meta)
 
         layout.addStretch(1)
-        button = QPushButton("执行场景")
-        button.setObjectName("Ghost")
+        button = fluentqt.Button("执行场景", self)
+        button.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
         button.setCursor(Qt.PointingHandCursor)
         button.clicked.connect(lambda: self.execute_requested.emit(self._scene))
         layout.addWidget(button, 0, Qt.AlignLeft)
 
 
 def _escape_keep_indent(text: str) -> str:
-    """转义 HTML 并保留行首缩进。
-
-    HTML 会把连续空格折叠成一个，原始协议那种缩进 JSON 贴进日志就成一坨了。
-    """
+    """转义 HTML 并保留行首缩进。"""
     lines: list[str] = []
     for line in str(text).split("\n"):
         stripped = line.lstrip(" ")
@@ -149,7 +140,7 @@ def _escape_keep_indent(text: str) -> str:
 
 
 class DashboardPage(QWidget):
-    """主看板。"""
+    """主看板（Fluent）。"""
 
     refresh_requested = Signal()
     device_open_requested = Signal(str)
@@ -170,16 +161,14 @@ class DashboardPage(QWidget):
         super().__init__(parent)
         self._store = store
         self._cards: dict[str, DeviceCard] = {}
-        self._tab_buttons: dict[str, QPushButton] = {}
-        self._filter: str | None = None       # None=全部；home:<id>；other
+        self._tab_buttons: dict[str, object] = {}
+        self._filter: str | None = None
         self._search_text = ""
         self._selected_dev_id: str | None = None
         self._mqtt_connected = False
         self._account = ""
         self._card_width = 232
-        self._tool_icons: list[tuple[QPushButton, str]] = []
-        # 日志分两档：常用信息常显，设备遥测（每秒都可能来）默认折叠。
-        # 缓存一份完整条目，切换「显示遥测」时整页重建，切回去历史还在。
+        self._tool_icons: list[tuple[object, str]] = []
         self._log_entries: list[tuple[str, str, str]] = []
         self._log_verbose = False
         self._build()
@@ -192,7 +181,7 @@ class DashboardPage(QWidget):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 16, 24, 0)
-        root.setSpacing(8)
+        root.setSpacing(10)
 
         root.addWidget(self._build_header())
         self._stack_widget = self._build_stack()
@@ -205,28 +194,27 @@ class DashboardPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
-        # 第一行：标题 + 统计 + 工具
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
 
-        self._title_button = QPushButton("全部设备")
-        self._title_button.setObjectName("FamilyTitle")
+        self._title_button = fluentqt.Button("全部设备", header)
+        self._title_button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         self._title_button.setCursor(Qt.PointingHandCursor)
-        self._title_button.setFlat(True)
+        self._title_button.setStyleSheet("font-size: 24px; font-weight: 600; padding: 2px 10px;")
         self._title_button.clicked.connect(self._show_title_menu)
         row.addWidget(self._title_button, 0, Qt.AlignVCenter)
 
-        self._summary = QLabel("")
-        self._summary.setObjectName("PageSummary")
+        self._summary = Label("", header)
+        self._summary.setStyleSheet(f"color: {theme().palette.text_2};")
         row.addWidget(self._summary, 0, Qt.AlignBottom)
         row.addStretch(1)
 
-        self._search = QLineEdit()
-        self._search.setObjectName("SearchBox")
+        self._search = LineEdit(header)
         self._search.setPlaceholderText("搜索设备 / 房间")
         self._search.setClearButtonEnabled(True)
-        self._search.setFixedWidth(172)
+        self._search.setFixedWidth(200)
+        self._search.setMinimumHeight(34)
         self._search.textChanged.connect(self._on_search_changed)
         row.addWidget(self._search, 0, Qt.AlignVCenter)
 
@@ -234,7 +222,6 @@ class DashboardPage(QWidget):
         self._refresh_button.clicked.connect(self.refresh_requested.emit)
         row.addWidget(self._refresh_button, 0, Qt.AlignVCenter)
 
-        # 不依赖华为设备列表的入口：任何开放 RTSP 的摄像头都能看
         self._camera_button = self._tool_button(
             "camera", "网络摄像头：手动填 RTSP 地址，看任意品牌摄像头"
         )
@@ -251,14 +238,12 @@ class DashboardPage(QWidget):
 
         layout.addLayout(row)
 
-        # 第二行：胶囊 Tab
         tab_row = QHBoxLayout()
         tab_row.setContentsMargins(0, 0, 0, 0)
         tab_row.setSpacing(6)
         self._tab_box = tab_row
         layout.addLayout(tab_row)
 
-        # 第三行：状态胶囊
         chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 0, 0, 0)
         chip_row.setSpacing(8)
@@ -267,14 +252,13 @@ class DashboardPage(QWidget):
 
         return header
 
-    def _tool_button(self, name: str, tooltip: str) -> QPushButton:
-        button = QPushButton()
-        button.setObjectName("ToolButton")
-        button.setFixedSize(32, 32)
+    def _tool_button(self, name: str, tooltip: str):
+        button = fluentqt.Button(self)
+        button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        button.setFixedSize(34, 34)
+        button.setIconSize(QSize(18, 18))
         button.setToolTip(tooltip)
         button.setCursor(Qt.PointingHandCursor)
-        button.setFlat(True)
-        button.setIconSize(QSize(18, 18))
         self._tool_icons.append((button, name))
         return button
 
@@ -284,16 +268,25 @@ class DashboardPage(QWidget):
         for button, name in self._tool_icons:
             button.setIcon(make_icon(name, color, 18, width=1.5))
 
+    def apply_theme(self) -> None:
+        palette = theme().palette
+        self._summary.setStyleSheet(f"color: {palette.text_2};")
+        self._summary.style().unpolish(self._summary)
+        self._summary.style().polish(self._summary)
+        self.refresh_icons()
+        self.update()
+
     # ---------- 内容页 ----------
     def _build_stack(self) -> QWidget:
         stack = QStackedWidget()
 
-        # 设备网格
         self._device_scroll = QScrollArea()
         self._device_scroll.setWidgetResizable(True)
         self._device_scroll.setFrameShape(QFrame.NoFrame)
         self._device_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._device_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         content = QWidget()
+        content.setStyleSheet("background: transparent;")
         device_layout = QVBoxLayout(content)
         device_layout.setContentsMargins(0, 2, 0, 24)
         device_layout.setSpacing(0)
@@ -303,13 +296,13 @@ class DashboardPage(QWidget):
         self._device_scroll.setWidget(content)
         stack.addWidget(self._device_scroll)
 
-        # 场景
         scene_wrap = QWidget()
+        scene_wrap.setStyleSheet("background: transparent;")
         scene_layout = QVBoxLayout(scene_wrap)
         scene_layout.setContentsMargins(0, 2, 0, 24)
         scene_layout.setSpacing(10)
-        self._scene_status = QLabel("正在加载场景…")
-        self._scene_status.setObjectName("Body")
+        self._scene_status = Label("正在加载场景…", scene_wrap)
+        self._scene_status.setStyleSheet(f"color: {theme().palette.text_2};")
         scene_layout.addWidget(self._scene_status)
         self._scene_container = FlowContainer()
         scene_layout.addWidget(self._scene_container)
@@ -317,36 +310,43 @@ class DashboardPage(QWidget):
         scene_scroll = QScrollArea()
         scene_scroll.setWidgetResizable(True)
         scene_scroll.setFrameShape(QFrame.NoFrame)
+        scene_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         scene_scroll.setWidget(scene_wrap)
         stack.addWidget(scene_scroll)
 
-        # 日志
         log_wrap = QWidget()
+        log_wrap.setStyleSheet("background: transparent;")
         log_layout = QVBoxLayout(log_wrap)
         log_layout.setContentsMargins(0, 2, 0, 24)
         log_layout.setSpacing(8)
         head = QHBoxLayout()
-        caption = QLabel("操作、命令响应与错误都会记在这里；设备遥测默认折叠。")
-        caption.setObjectName("Caption")
+        caption = Label(
+            "操作、命令响应与错误都会记在这里；设备遥测默认折叠。", log_wrap
+        )
+        caption.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
         head.addWidget(caption)
         head.addStretch(1)
-        self._log_verbose_box = QCheckBox("显示遥测")
+        self._log_verbose_box = fluentqt.CheckBox("显示遥测", log_wrap)
         self._log_verbose_box.setToolTip(
             "设备主动上报的状态（如插座电流、摄像头访客点）每秒都可能来一条，\n"
             "默认折叠以免刷屏。排查问题时再勾选。"
         )
         self._log_verbose_box.toggled.connect(self.set_log_verbose)
         head.addWidget(self._log_verbose_box)
-        clear_button = QPushButton("清空")
-        clear_button.setObjectName("Ghost")
+        clear_button = fluentqt.Button("清空", log_wrap)
+        clear_button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         clear_button.clicked.connect(self.clear_logs)
         head.addWidget(clear_button)
         log_layout.addLayout(head)
 
-        self._log_view = QPlainTextEdit()
-        self._log_view.setObjectName("LogView")
+        self._log_view = QPlainTextEdit(log_wrap)
         self._log_view.setReadOnly(True)
         self._log_view.setMaximumBlockCount(3000)
+        palette = theme().palette
+        self._log_view.setStyleSheet(
+            f"QPlainTextEdit {{ background: {palette.surface}; color: {palette.text}; "
+            f"border: 1px solid {palette.border}; border-radius: 8px; padding: 8px; }}"
+        )
         log_layout.addWidget(self._log_view, 1)
         stack.addWidget(log_wrap)
 
@@ -359,7 +359,6 @@ class DashboardPage(QWidget):
         previous = self._stack_widget.currentIndex()
         self._stack_widget.setCurrentIndex(view)
         if view != previous:
-            # 两个视图的布局差别很大，硬切会"跳"一下；一次短暂淡入就够
             motion.fade_in(self._stack_widget.currentWidget(), motion.FAST)
         self._sync_tool_state()
         if view == self.VIEW_LOGS:
@@ -375,15 +374,15 @@ class DashboardPage(QWidget):
 
     def _sync_tool_state(self) -> None:
         view = self._stack_widget.currentIndex()
-        for button, active in (
-            (self._log_button, view == self.VIEW_LOGS),
-        ):
-            button.setProperty("active", "true" if active else "false")
-            button.style().unpolish(button)
-            button.style().polish(button)
+        for button, active in ((self._log_button, view == self.VIEW_LOGS),):
+            if hasattr(button, "setFluentStyle"):
+                button.setFluentStyle(
+                    fluentqt.Button.ButtonStyle.Accent
+                    if active
+                    else fluentqt.Button.ButtonStyle.Subtle
+                )
 
     def _apply_filter(self, key: str | None) -> None:
-        """key: None=全部；home:<id>；other。"""
         self._filter = key
         self._stack_widget.setCurrentIndex(self.VIEW_DEVICES)
         self._sync_tabs()
@@ -398,12 +397,12 @@ class DashboardPage(QWidget):
 
     def _update_header(self) -> None:
         if self._filter is None:
-            self._title_button.setText("全部设备  ▾")
+            self._title_button.setText("全部设备")
         elif self._filter == "other":
-            self._title_button.setText("其他设备  ▾")
+            self._title_button.setText("其他设备")
         else:
             home_id = self._filter.split(":", 1)[1]
-            self._title_button.setText(f"{self._store.home_name(home_id)}  ▾")
+            self._title_button.setText(f"{self._store.home_name(home_id)}")
 
         devices = self._filtered_devices()
         online = sum(1 for device in devices if device.online is True)
@@ -411,6 +410,9 @@ class DashboardPage(QWidget):
         self._refresh_chips()
 
     def _show_title_menu(self) -> None:
+        from PySide6.QtWidgets import QMenu
+        from PySide6.QtGui import QAction
+
         menu = QMenu(self)
         action = QAction("全部设备", menu)
         action.triggered.connect(lambda: self._apply_filter(None))
@@ -435,8 +437,6 @@ class DashboardPage(QWidget):
         menu.addAction(log_action)
 
         origin = self._title_button.mapToGlobal(QPoint(0, self._title_button.height() + 4))
-        # popup 而不是 exec：exec 的嵌套事件循环关了菜单后可能留下鼠标 grab，
-        # 下一次点按钮或卡片会被白白吃掉一次（和音量菜单同一个坑）
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(origin)
 
@@ -444,13 +444,10 @@ class DashboardPage(QWidget):
     # 数据
     # ==================================================================
     def reload_homes(self) -> None:
-        """重建 Tab（家庭变化后调用）。"""
         while self._tab_box.count():
             item = self._tab_box.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                # 不要 setParent(None)：那会把它变成顶层窗口，
-                # Windows 上会短暂出现一个任务栏按钮（"一堆窗口一闪"）
                 widget.hide()
                 widget.deleteLater()
         self._tab_buttons.clear()
@@ -464,10 +461,9 @@ class DashboardPage(QWidget):
         self._tab_box.addStretch(1)
         self._sync_tabs()
 
-    def _make_tab(self, text: str, key: str) -> QPushButton:
-        button = QPushButton(text)
-        button.setObjectName("TabButton")
-        button.setCheckable(True)
+    def _make_tab(self, text: str, key: str):
+        button = fluentqt.ToggleButton(text)
+        button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         button.setCursor(Qt.PointingHandCursor)
         button.setMinimumHeight(30)
         button.clicked.connect(lambda _checked=False, k=key: self._on_tab_clicked(k))
@@ -518,7 +514,7 @@ class DashboardPage(QWidget):
                 or keyword in (d.room_name or "").lower()
                 or keyword in (d.model or "").lower()
             ]
-        # 排序：在线 → 状态未知 → 离线；同组内有房间的靠前，再按房间/名称排
+
         def _rank(device: Device) -> tuple:
             online_rank = 0 if device.online is True else (1 if device.online is None else 2)
             has_room = 0 if device.room_name else 1
@@ -529,25 +525,20 @@ class DashboardPage(QWidget):
 
     # ---------- 卡片 ----------
     def rebuild_cards(self, animate: bool = False) -> None:
-        """重建卡片网格。
-
-        animate=True 时卡片错峰淡入。只在「换筛选条件 / 首次铺满」时开，
-        状态刷新和窗口缩放重用已有卡片，不该重复播动画。
-        """
         layout = self._device_container.flow
         layout.clear()
         self._cards.clear()
 
         devices = self._filtered_devices()
         if not devices:
-            hint = QLabel(
+            hint = Label(
                 "没有匹配的设备。试试清空搜索框，或点右上角刷新。"
                 if self._search_text
                 else "暂无设备。点右上角刷新重新拉取设备列表。"
             )
-            hint.setObjectName("Body")
             hint.setAlignment(Qt.AlignCenter)
             hint.setMinimumHeight(140)
+            hint.setStyleSheet(f"color: {theme().palette.text_2};")
             layout.addWidget(hint)
             if animate:
                 motion.fade_in(hint, motion.FAST)
@@ -575,11 +566,10 @@ class DashboardPage(QWidget):
             container.setMinimumHeight(needed)
 
     def _recalc_card_width(self) -> None:
-        """按可用宽度算列数与卡片宽度，保证铺满且不留半截卡片。"""
         viewport = self._device_scroll.viewport().width()
         if viewport <= 0:
             return
-        available = viewport - 2  # 预留滚动条
+        available = viewport - 2
         columns = max(2, (available + _GRID_GAP) // (CARD_MIN_WIDTH + _GRID_GAP))
         width = int((available - (columns - 1) * _GRID_GAP) / columns)
         width = max(CARD_MIN_WIDTH, min(_CARD_MAX_WIDTH, width))
@@ -600,8 +590,6 @@ class DashboardPage(QWidget):
             item = layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                # 不要 setParent(None)：那会把它变成顶层窗口，
-                # Windows 上会短暂出现一个任务栏按钮（"一堆窗口一闪"）
                 widget.hide()
                 widget.deleteLater()
 
@@ -667,7 +655,6 @@ class DashboardPage(QWidget):
         self._account = account
 
     def set_title(self, title: str, subtitle: str = "") -> None:
-        """保留接口：标题与统计由当前筛选状态自动生成。"""
         if self._stack_widget.currentIndex() == self.VIEW_DEVICES:
             self._update_header()
 
@@ -696,10 +683,6 @@ class DashboardPage(QWidget):
     _LOG_CACHE_LIMIT = 1500
 
     def append_log(self, message: str, kind: str = "info") -> None:
-        """追加一条运行日志。
-
-        kind="detail" 是设备遥测：默认不显示，勾选「显示遥测」后才出现。
-        """
         stamp = datetime.now().strftime("%H:%M:%S")
         self._log_entries.append((stamp, message, kind))
         if len(self._log_entries) > self._LOG_CACHE_LIMIT:
@@ -724,13 +707,10 @@ class DashboardPage(QWidget):
         )
 
     def set_log_verbose(self, enabled: bool) -> None:
-        """切换是否显示设备遥测，并按缓存重建整个日志视图。"""
         enabled = bool(enabled)
         if enabled == self._log_verbose:
             return
         self._log_verbose = enabled
-        # 勾选框与内部状态保持一致：从代码调用本方法时也要同步 UI，
-        # 否则会出现「日志已经展开了，勾选框还是空的」。
         box = getattr(self, "_log_verbose_box", None)
         if box is not None and box.isChecked() != enabled:
             box.blockSignals(True)
@@ -748,7 +728,6 @@ class DashboardPage(QWidget):
         return self._log_verbose
 
     def clear_logs(self) -> None:
-        """清空日志：缓存一起清，否则切回「显示遥测」会把旧条目又渲染出来。"""
         self._log_entries.clear()
         self._log_view.clear()
 
@@ -779,7 +758,6 @@ class DashboardPage(QWidget):
         self._apply_view(self.VIEW_DEVICES)
 
     def show_view(self, key: str) -> None:
-        """按设置的键切换视图：all / scenes / logs / home:<id> / other。"""
         if key == "scenes":
             self._on_tab_clicked("scenes")
             return
@@ -791,7 +769,7 @@ class DashboardPage(QWidget):
             if any(home.home_id == home_id for home in self._store.homes):
                 self._apply_filter(key)
                 return
-            self._apply_filter(None)   # 家庭已不存在，回退到全部
+            self._apply_filter(None)
             return
         if key == "other":
             self._apply_filter("other")

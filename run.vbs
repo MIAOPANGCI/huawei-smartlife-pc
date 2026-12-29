@@ -37,10 +37,17 @@ End If
 
 started = False
 On Error Resume Next
-' pyw = the windowless variant of the py launcher
-sh.Run "pyw -3 """ & root & "\main.py""", 0, False
-If Err.Number = 0 Then started = True
-Err.Clear
+If fso.FileExists(root & "\.venv\Scripts\pythonw.exe") Then
+    sh.Run """" & root & "\.venv\Scripts\pythonw.exe"" """ & root & "\main.py""", 0, False
+    If Err.Number = 0 Then started = True
+    Err.Clear
+End If
+If Not started Then
+    ' pyw = the windowless variant of the py launcher
+    sh.Run "pyw -3 """ & root & "\main.py""", 0, False
+    If Err.Number = 0 Then started = True
+    Err.Clear
+End If
 If Not started Then
     sh.Run "pythonw """ & root & "\main.py""", 0, False
     If Err.Number = 0 Then started = True

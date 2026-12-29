@@ -15,6 +15,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 set "PY=py -3"
+if exist "%~dp0.venv\Scripts\python.exe" set "PY=%~dp0.venv\Scripts\python.exe"
 
 %PY% -c "import PySide6" >nul 2>&1
 if errorlevel 1 (
@@ -31,6 +32,11 @@ if errorlevel 1 (
 echo [2/2] Starting...
 rem  Launch detached so this script can exit: "start" returns at
 rem  once and cmd closes its window while the GUI keeps running.
+if exist "%~dp0.venv\Scripts\pythonw.exe" (
+    start "" "%~dp0.venv\Scripts\pythonw.exe" "%~dp0main.py"
+    exit /b 0
+)
+
 where pyw >nul 2>&1
 if not errorlevel 1 (
     start "" pyw -3 "%~dp0main.py"

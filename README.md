@@ -224,7 +224,7 @@ Windows 桌面端的华为智慧生活控制程序：华为账号登录（含会
 
 ## 安装与运行
 
-要求 Python 3.10+，且该解释器能安装 PySide6（已在 3.13 / 3.15 上验证）。
+要求 Python 3.11–3.13 + PySide6 6.9.3 + FluentQt 1.14.2（界面已切换为 Windows 11 Fluent 风格；项目自带的 `.venv` 已配好，`run.bat` / `run.vbs` 会优先使用它）。
 
 **最省事**：双击 `run.bat` —— 自动检查依赖并启动（使用 `py -3` 选定的 Python）。
 

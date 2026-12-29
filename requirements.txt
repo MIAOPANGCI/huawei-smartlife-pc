@@ -2,7 +2,9 @@
 #
 # GUI 使用 PySide6（Qt 6）+ QSS 样式表；只需 Essentials 包，
 # 不需要体积很大的 WebEngine / Addons。
-PySide6-Essentials>=6.6,<6.13
+PySide6-Essentials==6.9.3
+# FluentQt：Windows 11 Fluent 风格组件库（需要 PySide6 6.9.3）
+FluentQt==1.14.2
 # 账号密码 RSA-OAEP/SHA256 加密
 cryptography>=42.0.0
 # 设备控制与实时状态推送（MQTT over TLS）

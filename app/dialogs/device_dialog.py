@@ -17,19 +17,19 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+import fluentqt
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QFrame,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -54,7 +54,11 @@ from ..device_spec import (
 )
 from ..theme import theme
 from ..widgets.controls import SwitchButton
-from ..widgets.no_wheel import NoWheelComboBox, NoWheelSlider
+from ..widgets.no_wheel import NoWheelComboBox, NoWheelSlider, _NoWheelMixin
+
+
+class _FluentSlider(_NoWheelMixin, fluentqt.Slider):
+    """不吃滚轮、Fluent 外观的滑块。"""
 
 # 只读标志位的人话解释（鼠标悬停时显示）。
 # 这些字段的值是 0/1，但语义不是"能开能关"，直接摆出来只会让人困惑。
@@ -138,17 +142,24 @@ class DeviceDialog(QDialog):
     # ==================================================================
     # 构建
     # ==================================================================
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pal = theme().palette
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 8, 8)
+        painter.fillPath(path, QColor(pal.bg_elev))
+        painter.setPen(QPen(QColor(pal.border), 1))
+        painter.drawPath(path)
+        painter.end()
+
     def _build(self) -> None:
         shell = QVBoxLayout(self)
-        shell.setContentsMargins(14, 14, 14, 14)
+        shell.setContentsMargins(0, 0, 0, 0)
 
-        surface = QFrame()
-        surface.setObjectName("DialogSurface")
-        shadow = QGraphicsDropShadowEffect(surface)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 10)
-        shadow.setColor(Qt.black)
-        surface.setGraphicsEffect(shadow)
+        surface = QWidget()
+        surface.setStyleSheet("background: transparent;")
         shell.addWidget(surface)
 
         layout = QVBoxLayout(surface)
@@ -184,19 +195,17 @@ class DeviceDialog(QDialog):
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(18, 0, 10, 0)
 
-        title = QLabel("设备控制")
-        title.setObjectName("DialogTitle")
+        title = fluentqt.Label("设备控制", bar, fluentTypography=fluentqt.FontRole.BodyStrong)
+        title.setStyleSheet(f"font-size: 14px; color: {theme().palette.text};")
         layout.addWidget(title)
         layout.addStretch(1)
 
-        close = QPushButton()
-        close.setObjectName("TitleButtonClose")
-        close.setFixedSize(32, 28)
-        close.setFlat(True)
+        close = fluentqt.Button(bar)
+        close.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        close.setText("✕")
+        close.setFixedSize(34, 30)
         close.setCursor(Qt.PointingHandCursor)
         close.setToolTip("关闭")
-        close.setIconSize(QSize(15, 15))
-        close.setIcon(make_icon("close", theme().palette.text_2, 15))
         close.clicked.connect(self.close)
         layout.addWidget(close)
 
@@ -231,23 +240,22 @@ class DeviceDialog(QDialog):
 
         text_box = QVBoxLayout()
         text_box.setSpacing(4)
-        self._name = QLabel("")
-        self._name.setObjectName("CardTitle")
-        self._name.setStyleSheet("font-size: 17px; font-weight: 700;")
+        self._name = fluentqt.Label("", self)
+        self._name.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {theme().palette.text};")
         text_box.addWidget(self._name)
 
         meta_row = QHBoxLayout()
         meta_row.setSpacing(6)
         self._dot = StatusDot("unknown")
         meta_row.addWidget(self._dot, 0, Qt.AlignVCenter)
-        self._meta = QLabel("")
-        self._meta.setObjectName("Caption")
+        self._meta = fluentqt.Label("", self)
+        self._meta.setStyleSheet(f"font-size: 12px; color: {theme().palette.text_2};")
         meta_row.addWidget(self._meta)
         meta_row.addStretch(1)
         text_box.addLayout(meta_row)
 
-        self._detail = QLabel("")
-        self._detail.setObjectName("Caption")
+        self._detail = fluentqt.Label("", self)
+        self._detail.setStyleSheet(f"font-size: 12px; color: {theme().palette.text_3};")
         text_box.addWidget(self._detail)
 
         layout.addLayout(text_box, 1)
@@ -271,20 +279,14 @@ class DeviceDialog(QDialog):
     # ---------- 通用命令 ----------
     def _build_command_panel(self) -> QWidget:
         panel = QFrame()
-        panel.setObjectName("PanelFlat")
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(16, 10, 16, 12)
         outer.setSpacing(8)
 
-        self._advanced_toggle = QToolButton()
-        self._advanced_toggle.setText("通用命令下发（协议调试）")
-        self._advanced_toggle.setCheckable(True)
+        self._advanced_toggle = fluentqt.ToggleButton("通用命令下发（协议调试）", panel)
+        self._advanced_toggle.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         self._advanced_toggle.setChecked(False)
         self._advanced_toggle.setCursor(Qt.PointingHandCursor)
-        self._advanced_toggle.setStyleSheet(
-            "QToolButton { border: none; color: %s; font-size: 12px; }"
-            % theme().palette.text_2
-        )
         self._advanced_toggle.toggled.connect(self._on_command_panel_toggled)
         outer.addWidget(self._advanced_toggle)
 
@@ -296,11 +298,12 @@ class DeviceDialog(QDialog):
         row1 = QHBoxLayout()
         row1.setSpacing(8)
         row1.addWidget(self._mini_label("服务"))
-        self._svc_combo = NoWheelComboBox()
+        self._svc_combo = fluentqt.ComboBox()
         self._svc_combo.setMinimumWidth(140)
         row1.addWidget(self._svc_combo, 1)
         row1.addWidget(self._mini_label("data (JSON)"))
-        self._data_edit = QLineEdit("{}")
+        self._data_edit = fluentqt.LineEdit()
+        self._data_edit.setText("{}")
         self._data_edit.setPlaceholderText('例如 {"on": 1}')
         row1.addWidget(self._data_edit, 2)
         body.addLayout(row1)
@@ -312,7 +315,7 @@ class DeviceDialog(QDialog):
             ("to（留空=默认）", "_to_edit"),
             ("method（留空=POST）", "_method_edit"),
         ):
-            edit = QLineEdit()
+            edit = fluentqt.LineEdit()
             edit.setPlaceholderText(placeholder)
             setattr(self, attr, edit)
             row2.addWidget(edit, 1)
@@ -321,15 +324,15 @@ class DeviceDialog(QDialog):
         row3 = QHBoxLayout()
         row3.setSpacing(8)
         row3.addWidget(self._mini_label("raw_body"))
-        self._raw_body_edit = QLineEdit()
+        self._raw_body_edit = fluentqt.LineEdit()
         self._raw_body_edit.setPlaceholderText("可选：直接覆盖整个 body（JSON）")
         self._raw_body_edit.setMinimumWidth(90)
         row3.addWidget(self._raw_body_edit, 1)
 
         # 下发被拒时唯一能定性的手段：读一次设备真实保存的内容，和本地对账。
         # 空调这类设备的 REST 快照 data 恒为空，只有 MQTT 主动读才拿得到。
-        self._query_button = QPushButton("查询")
-        self._query_button.setObjectName("Ghost")
+        self._query_button = fluentqt.Button("查询")
+        self._query_button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         self._query_button.setToolTip(
             "向设备读取选中服务的当前值（method=GET）\n"
             "用来确认上一次下发到底写进去了没有"
@@ -340,8 +343,8 @@ class DeviceDialog(QDialog):
         # 排查下发格式时最省事的一步：先照抄设备当前值原样发一次，
         # 确认「这个服务到底能不能写」，再逐字段改。
         # 手抄 timer 那种嵌套数组太容易差一个字段。
-        self._fill_button = QPushButton("填入当前值")
-        self._fill_button.setObjectName("Ghost")
+        self._fill_button = fluentqt.Button("填入当前值")
+        self._fill_button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         self._fill_button.setToolTip(
             "把选中服务当前上报的 data 原样填进上面输入框，\n"
             "便于先原样下发确认可写，再改单个字段试"
@@ -349,8 +352,8 @@ class DeviceDialog(QDialog):
         self._fill_button.clicked.connect(self._fill_current_data)
         row3.addWidget(self._fill_button)
 
-        self._send_button = QPushButton("发送命令")
-        self._send_button.setObjectName("Primary")
+        self._send_button = fluentqt.Button("发送命令")
+        self._send_button.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
         self._send_button.clicked.connect(self._on_send_command)
         row3.addWidget(self._send_button)
         body.addLayout(row3)
@@ -436,7 +439,7 @@ class DeviceDialog(QDialog):
         layout.setContentsMargins(18, 10, 18, 14)
         layout.setSpacing(8)
 
-        self._advanced_box = QCheckBox("显示高级信息")
+        self._advanced_box = fluentqt.CheckBox("显示高级信息")
         self._advanced_box.setToolTip(
             "只读诊断字段（信号强度、电压、原始数据）与协议命令下发默认收起，\n"
             "勾选后一并显示。"
@@ -445,27 +448,28 @@ class DeviceDialog(QDialog):
         self._advanced_box.toggled.connect(self._on_advanced_toggled)
         layout.addWidget(self._advanced_box)
 
-        self._hint = QLabel("")
-        self._hint.setObjectName("Caption")
+        self._hint = fluentqt.Label("", footer)
+        self._hint.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
         layout.addWidget(self._hint, 1)
 
         # 只有摄像头才有「实时画面」；其它设备用 hide() 而不是不创建，
         # 免得设备类型变了还要重建整个底部栏
-        self._camera_button = QPushButton("实时画面")
-        self._camera_button.setObjectName("Ghost")
+        self._camera_button = fluentqt.Button("实时画面", footer)
+        self._camera_button.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._camera_button.setCursor(Qt.PointingHandCursor)
         self._camera_button.clicked.connect(
             lambda: self.camera_requested.emit(self._device.dev_id)
         )
         layout.addWidget(self._camera_button)
 
-        refresh = QPushButton("刷新状态")
-        refresh.setObjectName("Ghost")
+        refresh = fluentqt.Button("刷新状态", footer)
+        refresh.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         refresh.setCursor(Qt.PointingHandCursor)
         refresh.clicked.connect(lambda: self.refresh_requested.emit(self._device.dev_id))
         layout.addWidget(refresh)
 
-        close = QPushButton("关闭")
+        close = fluentqt.Button("关闭", footer)
+        close.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
         close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.close)
         layout.addWidget(close)
@@ -548,7 +552,7 @@ class DeviceDialog(QDialog):
                 "该设备暂未上报任何服务状态。\n"
                 "可点击「刷新状态」重试，或用下方「通用命令下发」直接指定服务。"
             )
-            hint.setObjectName("Body")
+            hint.setStyleSheet(f"color: {theme().palette.text_2};")
             hint.setWordWrap(True)
             self._body.addWidget(hint)
             self._body.addStretch(1)
@@ -589,7 +593,7 @@ class DeviceDialog(QDialog):
                 "该设备没有可直接操作的选项。\n"
                 "勾选「显示高级信息」可以查看只读状态与协议细节。"
             )
-            self._empty_hint.setObjectName("Body")
+            self._empty_hint.setStyleSheet(f"color: {theme().palette.text_2};")
             self._empty_hint.setWordWrap(True)
             self._body.addWidget(self._empty_hint)
         else:
@@ -614,11 +618,10 @@ class DeviceDialog(QDialog):
     def _build_service_block(
         self, service: ServiceSpec, properties: list[PropertySpec]
     ) -> QWidget:
-        block = QFrame()
-        block.setObjectName("PanelFlat")
+        block = fluentqt.Card(self)
         layout = QVBoxLayout(block)
-        layout.setContentsMargins(14, 10, 14, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
 
         # 服务只有一个属性、且标签与服务名相同时（如 action/action），
         # 不再重复两行标题，直接给控件行
@@ -626,12 +629,12 @@ class DeviceDialog(QDialog):
 
         if not merged:
             head = QHBoxLayout()
-            title = QLabel(service.label)
-            title.setObjectName("SectionTitle")
+            title = fluentqt.Label(service.label, block, fluentTypography=fluentqt.FontRole.BodyStrong)
+            title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {theme().palette.text};")
             head.addWidget(title)
             if service.readonly:
-                badge = QLabel("只读")
-                badge.setObjectName("Caption")
+                badge = fluentqt.Label("只读", block)
+                badge.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 11px;")
                 head.addWidget(badge)
             head.addStretch(1)
             layout.addLayout(head)
@@ -650,8 +653,8 @@ class DeviceDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        label = QLabel(merged_label or prop.label)
-        label.setObjectName("Body")
+        label = fluentqt.Label(merged_label or prop.label, row)
+        label.setStyleSheet(f"color: {theme().palette.text}; font-size: 13px;")
         label.setMinimumWidth(76)
         layout.addWidget(label)
 
@@ -674,8 +677,9 @@ class DeviceDialog(QDialog):
             holder_layout.setContentsMargins(0, 0, 0, 0)
             holder_layout.setSpacing(6)
 
-            edit = QLineEdit(str(prop.value))
-            edit.setFixedWidth(76)          # 太窄会被数字撑开，太宽像文本框
+            edit = fluentqt.LineEdit(row)
+            edit.setText(str(prop.value))
+            edit.setFixedWidth(84)          # 太窄会被数字撑开，太宽像文本框
             edit.setAlignment(Qt.AlignRight)
             edit.setPlaceholderText("0")
             edit.setToolTip(
@@ -696,8 +700,8 @@ class DeviceDialog(QDialog):
                 or self._duration_unit(prop.sid)
             )
             if unit_text:
-                unit_label = QLabel(unit_text)
-                unit_label.setObjectName("Caption")
+                unit_label = fluentqt.Label(unit_text, holder)
+                unit_label.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
                 unit_label.setToolTip("单位按华为协议惯例，具体以设备为准")
                 holder_layout.addWidget(unit_label)
 
@@ -706,7 +710,11 @@ class DeviceDialog(QDialog):
         elif prop.kind == KIND_JSON:
             preview = QPlainTextEdit(json.dumps(prop.value, ensure_ascii=False, indent=2))
             preview.setReadOnly(True)
-            preview.setObjectName("LogView")
+            pal = theme().palette
+            preview.setStyleSheet(
+                f"QPlainTextEdit {{ background: {pal.surface_2}; color: {pal.text}; "
+                f"border: 1px solid {pal.border}; border-radius: 4px; padding: 6px; }}"
+            )
             preview.setFixedHeight(min(120, 22 * (str(prop.value).count(",") + 2)))
             widget = preview
             layout.addWidget(widget, 1)
@@ -716,8 +724,12 @@ class DeviceDialog(QDialog):
                 if prop.kind == KIND_READONLY_NUMBER
                 else translate_value(prop.value)
             )
-            value = QLabel(text)
-            value.setObjectName("Caption" if prop.kind == KIND_READONLY_TEXT else "Value")
+            value = fluentqt.Label(text, row)
+            pal = theme().palette
+            value.setStyleSheet(
+                f"color: {pal.text_2 if prop.kind == KIND_READONLY_TEXT else pal.text};"
+                + ("font-size: 12px;" if prop.kind == KIND_READONLY_TEXT else "font-size: 14px; font-weight: 600;")
+            )
             # 多行（定时任务列表）左对齐，单值右对齐贴边
             value.setAlignment(
                 (Qt.AlignLeft if "\n" in text else Qt.AlignRight) | Qt.AlignVCenter
@@ -745,13 +757,13 @@ class DeviceDialog(QDialog):
         minimum = int(round(prop.minimum * scale))
         maximum = int(round(prop.maximum * scale))
 
-        slider = NoWheelSlider(Qt.Horizontal)
+        slider = _FluentSlider(Qt.Horizontal, box)
         slider.setRange(minimum, maximum)
         slider.setSingleStep(1)
         slider.setValue(int(round(float(prop.value) * scale)))
 
-        value_label = QLabel(self._format_slider_value(prop, slider.value() / scale))
-        value_label.setObjectName("Value")
+        value_label = fluentqt.Label(self._format_slider_value(prop, slider.value() / scale), box)
+        value_label.setStyleSheet(f"color: {theme().palette.text}; font-size: 14px; font-weight: 600;")
         value_label.setFixedWidth(66)
         value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 

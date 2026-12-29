@@ -63,7 +63,7 @@ CARD_SIZE = "card"
 # 卡片四周的留白（窗口尺寸 = 卡片 + 2*CARD_PAD）。
 # 卡片直接铺满窗口，磁贴在桌面上是贴着摆的，不留透明死区。
 CARD_PAD = 0
-CARD_RADIUS = 14
+CARD_RADIUS = 8
 
 # 卡片底色不透明度（0~1）。壁纸层下这个值直接决定"透出多少壁纸"
 DEFAULT_OPACITY = 0.55

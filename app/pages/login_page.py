@@ -1,4 +1,4 @@
-"""登录页：账号密码 + 二次验证（短信 / 设备挑战码）。
+"""登录页：账号密码 + 二次验证（Fluent 风格卡片）。
 
 交互流程
 --------
@@ -12,18 +12,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QRadialGradient
-from PySide6.QtWidgets import (
-    QComboBox,
-    QFrame,
-    QGraphicsDropShadowEffect,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+
+import fluentqt
+from fluentqt.textfields import Label, LineEdit
 
 from huawei_smartlife.models import (
     CHALLENGE_KIND_DEVICE,
@@ -35,11 +28,10 @@ from huawei_smartlife.models import (
 )
 
 from ..theme import theme
-from ..widgets.controls import SwitchButton
 
 
 class LoginPage(QWidget):
-    """登录视图。"""
+    """登录视图（Fluent）。"""
 
     login_requested = Signal(str, str, bool)   # account, password, remember
     code_submitted = Signal(str)               # code
@@ -51,7 +43,6 @@ class LoginPage(QWidget):
         self._challenge: LoginChallenge | None = None
         self._channels: list[ChallengeChannel] = []
         self._build()
-        self.apply_theme()
 
     # ------------------------------------------------------------------
     # UI
@@ -62,82 +53,73 @@ class LoginPage(QWidget):
         outer.setContentsMargins(40, 24, 40, 40)
         outer.setAlignment(Qt.AlignCenter)
 
-        card = QFrame()
-        card.setObjectName("LoginCard")
-        card.setFixedWidth(430)
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(30)
-        shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 70))
-        card.setGraphicsEffect(shadow)
-
+        card = fluentqt.Card(self)
+        card.setFixedWidth(440)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(34, 32, 34, 28)
-        layout.setSpacing(12)
+        layout.setContentsMargins(36, 32, 36, 28)
+        layout.setSpacing(10)
 
-        title = QLabel("登录华为账号")
-        title.setObjectName("LoginTitle")
+        title = Label("登录华为账号", card, fluentTypography=fluentqt.FontRole.BodyLargeStrong)
+        title.setStyleSheet("font-size: 24px; font-weight: 600;")
         layout.addWidget(title)
 
-        subtitle = QLabel("登录后可查看与控制「智慧生活」中的设备")
-        subtitle.setObjectName("LoginSubtitle")
+        subtitle = Label("登录后可查看与控制「智慧生活」中的设备", card)
+        subtitle.setStyleSheet(f"color: {theme().palette.text_2};")
         layout.addWidget(subtitle)
         layout.addSpacing(10)
 
         # ---- 账号 ----
-        layout.addWidget(self._field_label("账号"))
-        self._account = QLineEdit()
+        layout.addWidget(self._field_label("账号", card))
+        self._account = LineEdit(card)
         self._account.setPlaceholderText("手机号 或 邮箱")
         self._account.setClearButtonEnabled(True)
+        self._account.setMinimumHeight(34)
         layout.addWidget(self._account)
 
         # ---- 密码 ----
-        layout.addWidget(self._field_label("密码"))
+        layout.addWidget(self._field_label("密码", card))
         password_row = QHBoxLayout()
-        password_row.setSpacing(6)
-        self._password = QLineEdit()
+        password_row.setSpacing(8)
+        self._password = LineEdit(card)
         self._password.setPlaceholderText("华为账号密码")
-        self._password.setEchoMode(QLineEdit.Password)
+        self._password.setEchoMode(LineEdit.EchoMode.Password)
+        self._password.setMinimumHeight(34)
         password_row.addWidget(self._password, 1)
-        self._show_password = QPushButton("显示")
-        self._show_password.setObjectName("Ghost")
-        self._show_password.setFixedWidth(56)
+        self._show_password = self._button("显示", subtle=True)
+        self._show_password.setFixedWidth(64)
         self._show_password.setCheckable(True)
         self._show_password.toggled.connect(self._toggle_password_echo)
         password_row.addWidget(self._show_password)
         layout.addLayout(password_row)
 
+        # ---- 记住登录 ----
         remember_row = QHBoxLayout()
-        remember_row.setSpacing(9)
-        self._remember_switch = SwitchButton(True)
+        remember_row.setSpacing(10)
+        self._remember_switch = fluentqt.ToggleSwitch(card, isOn=True)
         remember_row.addWidget(self._remember_switch, 0, Qt.AlignVCenter)
-        remember_label = QLabel("记住登录状态（会话保存在本机）")
-        remember_label.setObjectName("Body")
+        remember_label = Label("记住登录状态（会话保存在本机）", card)
         remember_row.addWidget(remember_label, 1)
         layout.addLayout(remember_row)
 
-        self._error = QLabel("")
-        self._error.setObjectName("ErrorHint")
+        # ---- 错误提示 ----
+        self._error = Label("", card)
         self._error.setWordWrap(True)
+        self._error.setStyleSheet(f"color: {theme().palette.danger};")
         self._error.hide()
         layout.addWidget(self._error)
 
-        self._login_button = QPushButton("登  录")
-        self._login_button.setObjectName("Primary")
-        self._login_button.setFixedHeight(38)
-        self._login_button.setCursor(Qt.PointingHandCursor)
+        self._login_button = self._button("登  录", accent=True)
+        self._login_button.setMinimumHeight(38)
         self._login_button.clicked.connect(self._on_login)
         layout.addWidget(self._login_button)
 
         # ---- 二次验证（默认隐藏）----
-        self._challenge_box = QFrame()
-        self._challenge_box.setObjectName("PanelFlat")
+        self._challenge_box = QWidget(card)
         challenge_layout = QVBoxLayout(self._challenge_box)
-        challenge_layout.setContentsMargins(14, 12, 14, 12)
+        challenge_layout.setContentsMargins(0, 6, 0, 0)
         challenge_layout.setSpacing(8)
 
-        self._challenge_prompt = QLabel("")
-        self._challenge_prompt.setObjectName("Body")
+        self._challenge_prompt = Label("", self._challenge_box)
         self._challenge_prompt.setWordWrap(True)
         challenge_layout.addWidget(self._challenge_prompt)
 
@@ -145,26 +127,25 @@ class LoginPage(QWidget):
         channel_row.setSpacing(8)
         # 渠道不再让用户选：默认就是华为推到设备上的那条验证码。
         # 控件保留（内部仍靠索引驱动），但永远不显示。
-        self._channel_combo = QComboBox()
+        self._channel_combo = fluentqt.ComboBox(self._challenge_box)
         self._channel_combo.setMinimumWidth(150)
         self._channel_combo.currentIndexChanged.connect(self._on_channel_changed)
         self._channel_combo.hide()
         channel_row.addWidget(self._channel_combo, 0)
         channel_row.addStretch(1)
-        self._send_button = QPushButton("改用短信")
-        self._send_button.setObjectName("Ghost")
+        self._send_button = self._button("改用短信", subtle=True)
         self._send_button.clicked.connect(self._on_send_code)
         channel_row.addWidget(self._send_button)
         challenge_layout.addLayout(channel_row)
 
         code_row = QHBoxLayout()
         code_row.setSpacing(8)
-        self._code = QLineEdit()
+        self._code = LineEdit(self._challenge_box)
         self._code.setPlaceholderText("输入验证码")
+        self._code.setMinimumHeight(34)
         self._code.returnPressed.connect(self._on_submit_code)
         code_row.addWidget(self._code, 1)
-        self._submit_button = QPushButton("验证并登录")
-        self._submit_button.setObjectName("Primary")
+        self._submit_button = self._button("验证并登录", accent=True)
         self._submit_button.clicked.connect(self._on_submit_code)
         code_row.addWidget(self._submit_button)
         challenge_layout.addLayout(code_row)
@@ -173,21 +154,29 @@ class LoginPage(QWidget):
         self._challenge_box.hide()
 
         layout.addSpacing(4)
-        disclaimer = QLabel(
+        disclaimer = Label(
             "非官方客户端：基于社区对智慧生活云端协议的逆向研究，不会上传你的密码。\n"
-            "仅限个人学习研究使用。"
+            "仅限个人学习研究使用。",
+            card,
         )
-        disclaimer.setObjectName("Caption")
         disclaimer.setWordWrap(True)
+        disclaimer.setStyleSheet(f"color: {theme().palette.text_3}; font-size: 12px;")
         layout.addWidget(disclaimer)
 
         outer.addWidget(card)
         self._account.setFocus()
 
-    @staticmethod
-    def _field_label(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("FieldLabel")
+    def _button(self, text: str, *, accent: bool = False, subtle: bool = False):
+        button = fluentqt.Button(text, self)
+        if accent:
+            button.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
+        elif subtle:
+            button.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        button.setCursor(Qt.PointingHandCursor)
+        return button
+
+    def _field_label(self, text: str, parent: QWidget) -> Label:
+        label = Label(text, parent, fluentTypography=fluentqt.FontRole.BodyStrong)
         return label
 
     # ------------------------------------------------------------------
@@ -195,43 +184,21 @@ class LoginPage(QWidget):
     # ------------------------------------------------------------------
     def apply_theme(self) -> None:
         palette = theme().palette
-        self.setStyleSheet(
-            f"""
-            QWidget#LoginSurface {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 {palette.bg}, stop:0.55 {palette.bg},
-                    stop:1 {palette.accent_soft});
-            }}
-            """
-        )
-
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
-        # 先让 QSS 画出底色，再叠加两枚柔光，避免登录页过于平板
-        super().paintEvent(event)
-        palette = theme().palette
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-
-        width, height = self.width(), self.height()
-        for cx, cy, radius, alpha in (
-            (width * 0.5, height * 0.05, max(width, height) * 0.50, 14),
-            (width * 0.10, height * 0.98, max(width, height) * 0.38, 8),
-        ):
-            glow = QRadialGradient(cx, cy, radius)
-            color = QColor(palette.accent)
-            color.setAlpha(alpha)
-            glow.setColorAt(0.0, color)
-            color_end = QColor(palette.accent)
-            color_end.setAlpha(0)
-            glow.setColorAt(1.0, color_end)
-            painter.fillRect(self.rect(), glow)
-        painter.end()
+        self._error.setStyleSheet(f"color: {palette.danger};")
+        self._challenge_prompt.setStyleSheet(f"color: {palette.text};")
+        self.update()
 
     # ------------------------------------------------------------------
     # 行为
     # ------------------------------------------------------------------
+    def _remember(self) -> bool:
+        getter = getattr(self._remember_switch, "isOn", None) or getattr(
+            self._remember_switch, "isChecked", None
+        )
+        return bool(getter()) if callable(getter) else True
+
     def _toggle_password_echo(self, shown: bool) -> None:
-        self._password.setEchoMode(QLineEdit.Normal if shown else QLineEdit.Password)
+        self._password.setEchoMode(LineEdit.EchoMode.Normal if shown else LineEdit.EchoMode.Password)
         self._show_password.setText("隐藏" if shown else "显示")
 
     def _on_login(self) -> None:
@@ -246,7 +213,7 @@ class LoginPage(QWidget):
             self._password.setFocus()
             return
         self.clear_error()
-        self.login_requested.emit(account, password, self._remember_switch.isChecked())
+        self.login_requested.emit(account, password, self._remember())
 
     def _on_send_code(self) -> None:
         channel = self._current_channel()
@@ -259,7 +226,7 @@ class LoginPage(QWidget):
         if not account or not password:
             self.show_error("请先填写账号和密码，再重新获取验证码。")
             return
-        self.login_requested.emit(account, password, self._remember_switch.isChecked())
+        self.login_requested.emit(account, password, self._remember())
 
     def _on_submit_code(self) -> None:
         code = self._code.text().strip()
@@ -291,11 +258,7 @@ class LoginPage(QWidget):
         self._error.hide()
 
     def show_challenge(self, challenge: LoginChallenge) -> None:
-        """展开验证码区块。
-
-        默认停在服务端给的渠道上（现在一定是短信/邮件这类需要用户点按钮
-        才真正发送的），不会出现"什么都没点就说验证码已发送"的错觉。
-        """
+        """展开验证码区块。"""
         self._challenge = challenge
         self._channels = list(challenge.channels)
 
@@ -335,13 +298,9 @@ class LoginPage(QWidget):
 
     def _on_channel_changed(self, _index: int) -> None:
         self._sync_channel_state()
-        # 用户已经按提示换了接收方式，上一条"请切到 xxx"的错误就没意义了，
-        # 留着只会让人以为刚才的操作没生效。
         self.clear_error()
         channel = self._current_channel()
         if channel is not None:
-            # 必须告诉后端：提交验证码时要用对应渠道的类型。少了这一句，
-            # 切到「华为设备」后提交仍按短信类型（vAcT=2）校验，必然 70008804。
             self.channel_switched.emit(channel)
 
     def focus_code(self) -> None:
@@ -368,8 +327,6 @@ class LoginPage(QWidget):
 
         self._challenge_prompt.setText(channel_prompt(channel))
         if channel.kind == CHALLENGE_KIND_DEVICE:
-            # 设备码没法"发送"，但可以重新发起一次登录——华为会推一条新的。
-            # 华为的验证窗口只有两分钟左右，超时后这是唯一的自救方式。
             self._send_button.setVisible(True)
             self._send_button.setText("重新获取")
             self._send_button.setEnabled(True)

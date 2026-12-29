@@ -87,6 +87,53 @@ def apply_font(family: str) -> None:
     app.setFont(font)
 
 
+# ---------------------------------------------------------------------------
+# FluentQt 主题同步
+# ---------------------------------------------------------------------------
+_fluent_ready = False
+
+
+def sync_fluent_theme(mode: str | None = None, accent: str | None = None) -> None:
+    """把当前深浅色与品牌色同步给 FluentQt 控件库。
+
+    没装 FluentQt（比如旧环境）时静默跳过，不影响自绘控件继续用调色板。
+    必须在 QApplication 建好之后调用。
+    """
+    global _fluent_ready
+    try:
+        import fluentqt
+    except Exception:  # noqa: BLE001 - 可选依赖
+        return
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            return
+        if not _fluent_ready:
+            fluentqt.initialize_resources()
+            try:
+                app.setFont(fluentqt.font_for_role(fluentqt.FontRole.Body))
+            except Exception:  # noqa: BLE001
+                pass
+            _fluent_ready = True
+
+        current_mode = mode if mode is not None else _theme.mode
+        wanted = fluentqt.Theme.Light if current_mode == "light" else fluentqt.Theme.Dark
+        try:
+            if fluentqt.current_theme() != wanted:
+                fluentqt.set_theme(wanted)
+        except Exception:  # noqa: BLE001
+            pass
+        seed = accent if accent is not None else ACCENT_PRESETS[_theme.accent_name]
+        try:
+            fluentqt.apply_brand_seed(seed)
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001 - 主题同步失败不能把界面带崩
+        pass
+
+
 
 @dataclass(frozen=True)
 class Palette:
@@ -124,9 +171,9 @@ class Palette:
     board_bg: str = "transparent"
     window_bg: str = "transparent"
     titlebar_bg: str = "transparent"
-    radius_sm: str = "8px"
-    radius_md: str = "12px"
-    radius_lg: str = "14px"
+    radius_sm: str = "4px"
+    radius_md: str = "8px"
+    radius_lg: str = "8px"
     extra: dict[str, str] = field(default_factory=dict)
 
     def as_mapping(self) -> dict[str, str]:
@@ -220,41 +267,43 @@ def build_palette(mode: str, accent: str) -> Palette:
     dark = mode == "dark"
 
     if dark:
-        card_border = "transparent"
-        window_bg = "#131517"
+        # Windows 11 Fluent 深色令牌：底色 #202020、卡片 #2b2b2b、描边 #454545
+        card_border = "#3a3a3a"
+        window_bg = "#202020"
         panel_bg = "rgba(255, 255, 255, 0.05)"
-        board_bg = "rgba(23, 25, 28, 0.96)"
-        bg = "#131517"
-        bg_elev = "#17191c"
-        sidebar = "#151719"
-        surface = "#23262b"
-        surface_2 = "#1a1d20"
-        surface_3 = "#2e3238"
-        text = "#e9eaec"
-        text_2 = "#9aa2a9"
-        text_3 = "#6f7780"
-        border = "#2c3036"
-        border_soft = "#232629"
-        accent_use = mix(accent, "#ffffff", 0.12)  # 深色底上略提亮
-        accent_hover = mix(accent, "#ffffff", 0.24)
-        accent_soft = rgba(accent_use, 0.16)
-        accent_line = rgba(accent_use, 0.42)
+        board_bg = "rgba(32, 32, 32, 0.94)"
+        bg = "#202020"
+        bg_elev = "#2b2b2b"
+        sidebar = "#272727"
+        surface = "#2b2b2b"
+        surface_2 = "#323232"
+        surface_3 = "#3a3a3a"
+        text = "#ffffff"
+        text_2 = "#c9c9c9"
+        text_3 = "#9a9a9a"
+        border = "#454545"
+        border_soft = "#333333"
+        accent_use = mix(accent, "#ffffff", 0.16)  # 深色底上略提亮
+        accent_hover = mix(accent, "#ffffff", 0.30)
+        accent_soft = rgba(accent_use, 0.18)
+        accent_line = rgba(accent_use, 0.46)
     else:
-        card_border = "#e7ecf2"
-        window_bg = "#f1f3f7"
-        panel_bg = "#f4f6fa"
-        board_bg = "rgba(250, 251, 252, 0.96)"
-        bg = "#f1f3f7"
-        bg_elev = "#ffffff"
-        sidebar = "#ffffff"
+        # Windows 11 Fluent 浅色令牌：底色 #f3f3f3、卡片 #fbfbfb、描边 #e5e5e5
+        card_border = "#e5e5e5"
+        window_bg = "#f3f3f3"
+        panel_bg = "#f7f7f7"
+        board_bg = "rgba(243, 243, 243, 0.95)"
+        bg = "#f3f3f3"
+        bg_elev = "#fbfbfb"
+        sidebar = "#f3f3f3"
         surface = "#ffffff"
-        surface_2 = "#f5f7fa"
-        surface_3 = "#eceff4"
-        text = "#171b21"
-        text_2 = "#5d6a77"
-        text_3 = "#8b97a3"
-        border = "#e3e8ef"
-        border_soft = "#eef1f5"
+        surface_2 = "#f7f7f7"
+        surface_3 = "#ececec"
+        text = "#1a1a1a"
+        text_2 = "#5c5c5c"
+        text_3 = "#8a8a8a"
+        border = "#d6d6d6"
+        border_soft = "#e5e5e5"
         accent_use = accent
         accent_hover = mix(accent, "#000000", 0.14)
         accent_soft = rgba(accent_use, 0.10)
@@ -1180,6 +1229,7 @@ class ThemeManager:
 
     def _rebuild(self) -> None:
         self._palette = build_palette(self._mode, ACCENT_PRESETS[self._accent])
+        sync_fluent_theme(self._mode, ACCENT_PRESETS[self._accent])
         for callback in list(self._listeners):
             try:
                 callback(self._palette)
@@ -1198,4 +1248,5 @@ def theme() -> ThemeManager:
 def set_theme(mode: str, accent_name: str) -> ThemeManager:
     global _theme
     _theme = ThemeManager(mode, accent_name)
+    sync_fluent_theme(_theme.mode, _theme.palette.accent if False else ACCENT_PRESETS[_theme.accent_name])
     return _theme

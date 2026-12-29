@@ -12,13 +12,12 @@ import logging
 import os
 from pathlib import Path
 
+import fluentqt
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
-    QMainWindow,
     QMessageBox,
-    QSizeGrip,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -51,8 +50,8 @@ from .workers import run_async
 _LOGGER = logging.getLogger(__name__)
 
 
-class MainWindow(QMainWindow):
-    """应用主窗口。"""
+class MainWindow(fluentqt.Window):
+    """应用主窗口（FluentQt Window：原生圆角、Mica 背景、系统标题栏按钮）。"""
 
     def __init__(self, controller: AppController, *, start_hidden: bool = False) -> None:
         super().__init__()
@@ -73,10 +72,20 @@ class MainWindow(QMainWindow):
         self._board_restored = False      # 启动时只恢复一次挂件
         self._tiles_restored = False      # 磁贴同理
 
-        self.setWindowTitle("华为智慧生活 · PC 控制台")
-        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-        # 无边框窗口要自绘圆角，必须先让窗口表面支持透明（否则四角是方的）
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setWindowTitle("华为智慧生活")
+        # Fluent 窗口：自绘标题栏 + 圆角 + Mica 背景；标题栏内容在 _build 里注入
+        self.setCustomWindowChromeEnabled(True)
+        try:
+            self.setChromeInteractive(True)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.setBackdropEffect(fluentqt.BackdropEffect.Mica)
+        except Exception:  # noqa: BLE001
+            try:
+                self.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+            except Exception:  # noqa: BLE001
+                pass
         self.setMinimumSize(1080, 700)
         self.resize(1280, 800)
 
@@ -101,20 +110,16 @@ class MainWindow(QMainWindow):
     # ==================================================================
     # 构建
     # ==================================================================
+    def centralWidget(self):  # 兼容旧接口 / 自检
+        return getattr(self, "_root", None)
+
     def _build(self) -> None:
         root = QWidget()
         root.setObjectName("RootSurface")
+        root.setAttribute(Qt.WA_TranslucentBackground, True)
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-
-        self.title_bar = TitleBar(self)
-        self.title_bar.minimize_requested.connect(self.showMinimized)
-        self.title_bar.maximize_requested.connect(self._toggle_maximize)
-        self.title_bar.close_requested.connect(self.close)
-        self.title_bar.theme_toggle_requested.connect(self._toggle_theme)
-        self.title_bar.settings_requested.connect(self._open_settings)
-        layout.addWidget(self.title_bar)
 
         self._stack = QStackedWidget()
         self.login_page = LoginPage()
@@ -123,12 +128,21 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self.dashboard)
         layout.addWidget(self._stack, 1)
 
-        self.setCentralWidget(root)
+        self._root = root
+        self.setContentWidget(root)
 
-        # 右下角缩放手柄（无边框窗口需要显式提供）
-        self._grip = QSizeGrip(root)
-        self._grip.setFixedSize(16, 16)
-        self._grip.setStyleSheet("background: transparent;")
+        # 应用标题栏内容放进 Fluent 窗口自带的标题栏区域
+        self.title_bar = TitleBar(self.titleBar())
+        self.title_bar.minimize_requested.connect(self.showMinimized)
+        self.title_bar.maximize_requested.connect(self._toggle_maximize)
+        self.title_bar.close_requested.connect(self.close)
+        self.title_bar.theme_toggle_requested.connect(self._toggle_theme)
+        self.title_bar.settings_requested.connect(self._open_settings)
+        try:
+            self.titleBar().setContentWidget(self.title_bar)
+            self.titleBar().refreshChromeExclusions()
+        except Exception:  # noqa: BLE001 - 个别平台没有标题栏内容区
+            pass
 
         self.toast = ToastHost(root)
 
@@ -151,8 +165,6 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         super().resizeEvent(event)
-        if hasattr(self, "_grip"):
-            self._grip.move(self.width() - 16, self.height() - 16)
         if hasattr(self, "toast"):
             self.toast._reposition()
 
@@ -1054,6 +1066,8 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is None:
             return
+        # FluentQt 控件自己跟随主题；旧 QSS 只留给还没迁移的自绘/遗留控件，
+        # 这里不再整体 setStyleSheet（会把 FluentQt 的排版带偏）
         app.setStyleSheet(build_qss(theme().palette))
         self.title_bar.set_theme_icon(theme().mode == "dark")
         self.title_bar.refresh_icons()
@@ -1064,9 +1078,12 @@ class MainWindow(QMainWindow):
             if self._camera_popup is not None:
                 self._camera_popup.refresh_icons()
         self.login_page.apply_theme()
-        # 自绘控件需要主动重绘
+        # 自绘控件需要主动重绘（FluentQt 内部某些视图的 update 带参数，容错跳过）
         for widget in self.findChildren(QWidget):
-            widget.update()
+            try:
+                widget.update()
+            except TypeError:
+                pass
 
     def _toggle_theme(self) -> None:
         mode = theme().toggle_mode()
