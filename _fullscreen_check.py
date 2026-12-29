@@ -87,7 +87,7 @@ def test_single_dialog(app: QApplication) -> None:
     check("ESC 退出全屏", dialog.isFullScreen() is False)
     check("退出后标题栏回来", dialog._titlebar.isVisible())
     check("退出后表单回来", dialog._chrome_bottom.isVisible())
-    check("退出后外边距恢复", margins_of(dialog) == (14, 14, 14, 14))
+    check("退出后外边距保持 0（面板铺满窗口）", margins_of(dialog) == (0, 0, 0, 0))
 
     # 非全屏时按 ESC 不应有任何副作用（默认 QDialog 会关窗，那样误触就丢了画面）
     dialog.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
@@ -122,7 +122,7 @@ def test_wall(app: QApplication) -> None:
     app.processEvents()
     check("同屏 ESC 退出全屏", wall.isFullScreen() is False)
     check("同屏退出后标题栏回来", wall._titlebar.isVisible())
-    check("同屏退出后外边距恢复", margins_of(wall) == (14, 14, 14, 14))
+    check("同屏退出后外边距保持 0", margins_of(wall) == (0, 0, 0, 0))
 
     # 双击任一格 = 切全屏（格子上装了事件过滤器）
     tile = wall._tiles["a"]

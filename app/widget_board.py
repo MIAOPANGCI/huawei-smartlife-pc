@@ -35,7 +35,7 @@ from .widgets import motion
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
 from .widgets.mini_card import MiniDeviceCard
-from .widgets.fluent_chrome import adopt_window_material
+from .widgets.fluent_chrome import adopt_window_material, prepare_floating_surface
 from .widgets.rounded_surface import DialogPanel
 
 MAX_CARDS = 6
@@ -93,7 +93,7 @@ class WidgetBoard(QWidget):
             | Qt.WindowStaysOnTopHint
             | Qt.NoDropShadowWindowHint,
         )
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        prepare_floating_surface(self)
         self.setWindowTitle("华为智慧生活 · 桌面挂件")
         state = board_state or {}
         self._locked = bool(state.get("locked", False))

@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 _SCALE = 2  # 2 倍尺寸生成，保证高 DPI 下清晰
 
@@ -224,23 +224,46 @@ def make_icon(name: str, color: str, size: int = 18, width: float = 1.5) -> QIco
     return QIcon(canvas)
 
 
-def make_app_icon(accent: str = "#d92b3a", size: int = 64) -> QIcon:
-    """应用 / 托盘图标：圆角方块 + 强调色 + "H"。"""
-    canvas = QPixmap(size * _SCALE, size * _SCALE)
+_APP_ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+
+
+def _render_app_pixmap(accent: str, size: int) -> QPixmap:
+    """按给定像素尺寸画一张应用图标（圆角方块 + 强调色 + "H"）。"""
+    canvas = QPixmap(size, size)
     canvas.fill(Qt.transparent)
     painter = QPainter(canvas)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.scale(_SCALE, _SCALE)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.setRenderHint(QPainter.TextAntialiasing, True)
 
+    margin = size * (2.0 / 64.0)
+    side = max(1.0, size - margin * 2)
+    radius = side * 0.22
     path = QPainterPath()
-    path.addRoundedRect(2, 2, size - 4, size - 4, size * 0.22, size * 0.22)
+    path.addRoundedRect(margin, margin, side, side, radius, radius)
     painter.fillPath(path, QColor(accent))
 
     painter.setPen(QColor("#ffffff"))
-    font = painter.font()
-    font.setPointSizeF(size * 0.44)
-    font.setWeight(font.Weight.Bold)
+    font = QFont(painter.font())
+    font.setFamily("Segoe UI")
+    font.setBold(True)
+    font.setPixelSize(max(6, round(size * 0.46)))
     painter.setFont(font)
     painter.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "H")
     painter.end()
-    return QIcon(canvas)
+    return canvas
+
+
+def make_app_icon(accent: str = "#d92b3a", size: int = 64) -> QIcon:
+    """应用 / 任务栏 / 托盘图标：圆角方块 + 强调色 + "H"。
+
+    主题色变化时重新调用即可换色。默认按多个分辨率各画一张，托盘 16px、
+    任务栏 32/48px、高 DPI 都能拿到原生尺寸，不会因为缩放 64px 图而发糊。
+    ``size`` 传非 64 时只画那一张（给只需要单尺寸的地方用）。
+    """
+    icon = QIcon()
+    if size != 64:
+        icon.addPixmap(_render_app_pixmap(accent, size))
+        return icon
+    for px in _APP_ICON_SIZES:
+        icon.addPixmap(_render_app_pixmap(accent, px))
+    return icon

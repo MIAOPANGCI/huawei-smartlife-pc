@@ -156,6 +156,14 @@ class TrayController(QObject):
         return [action.text() for action in self._menu.actions() if not action.isSeparator()]
 
     # ---------- 生命周期 ----------
+    def set_icon(self, icon: QIcon) -> None:
+        """换托盘图标（换主题色时同步，不用重建托盘）。"""
+        self._tray.setIcon(icon)
+
+    @property
+    def icon(self) -> QIcon:
+        return self._tray.icon()
+
     @property
     def available(self) -> bool:
         return QSystemTrayIcon.isSystemTrayAvailable()

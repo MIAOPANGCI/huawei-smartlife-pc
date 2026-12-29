@@ -39,6 +39,7 @@ from .tray_panel import TrayPanel
 from .widget_board import WidgetBoard
 from .widget_tile import DEFAULT_OPACITY, MAX_TILES, TileBoard
 from .widgets.glyph_icons import make_app_icon
+from .widgets.tooltips import install_tooltip_theme
 from .pages.dashboard_page import DashboardPage
 from .pages.login_page import LoginPage
 from .theme import apply_font, build_qss, theme
@@ -63,6 +64,7 @@ class MainWindow(fluentqt.Window):
 
     def __init__(self, controller: AppController, *, start_hidden: bool = False) -> None:
         super().__init__()
+        install_tooltip_theme()
         self.controller = controller
         # 开机自启动以 --tray 启动时窗口默认不显示，靠托盘唤起；
         # 但万一没有可恢复的会话，还是得把窗口放出来（见 _bootstrap）
@@ -1114,6 +1116,25 @@ class MainWindow(fluentqt.Window):
     # ==================================================================
     # 主题与设置
     # ==================================================================
+    def _apply_app_icon(self) -> None:
+        """主题色变化时同步应用 / 任务栏 / 托盘图标。
+
+        应用图标会被 top-level 窗口继承（任务栏按钮、Alt-Tab），托盘单独持有
+        一份，所以三处一起换。只换颜色不换形状，未变色时直接跳过，避免无谓重绘。
+        """
+        accent = theme().accent_color
+        if getattr(self, "_icon_accent", None) == accent:
+            return
+        self._icon_accent = accent
+        icon = make_app_icon(accent)
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(icon)
+        self.setWindowIcon(icon)
+        tray = getattr(self, "tray", None)
+        if tray is not None:
+            tray.set_icon(icon)
+
     def _apply_theme(self) -> None:
         app = QApplication.instance()
         if app is None:
@@ -1121,6 +1142,7 @@ class MainWindow(fluentqt.Window):
         # FluentQt 控件自己跟随主题；旧 QSS 只留给还没迁移的自绘/遗留控件，
         # 这里不再整体 setStyleSheet（会把 FluentQt 的排版带偏）
         app.setStyleSheet(build_qss(theme().palette))
+        self._apply_app_icon()
         self.title_bar.set_theme_icon(theme().mode == "dark")
         self.title_bar.refresh_icons()
         self.dashboard.apply_theme()
@@ -1129,6 +1151,17 @@ class MainWindow(fluentqt.Window):
             self.board.refresh_icons()
             if self._camera_popup is not None:
                 self._camera_popup.refresh_icons()
+            # 这些是独立顶层窗口，不在 self.findChildren 里；自绘底板/卡片
+            # 必须显式重画，否则切浅色后还留着深色背景
+            self._repaint_floating(self.tray_panel)
+            self._repaint_floating(self.board)
+            self._repaint_floating(self._camera_popup)
+            tile_board = getattr(self, "tile_board", None)
+            if tile_board is not None:
+                tile_board.refresh_theme()
+        # 切换深浅后，亚克力/云母的底色色调是按旧主题写入系统的，必须重新套一次，
+        # 否则挂件、托盘面板、弹窗的毛玻璃底还留着上一套深浅的色调
+        refresh_material_windows()
         self.login_page.apply_theme()
         dialog = getattr(self, "_device_dialog", None)
         if dialog is not None and dialog.isVisible() and hasattr(dialog, "apply_theme"):
@@ -1137,6 +1170,21 @@ class MainWindow(fluentqt.Window):
         for widget in self.findChildren(QWidget):
             try:
                 widget.update()
+            except TypeError:
+                pass
+
+    @staticmethod
+    def _repaint_floating(window) -> None:
+        """重画独立顶层窗口及其子控件（它们不在主窗口的 findChildren 里）。"""
+        if window is None:
+            return
+        try:
+            window.update()
+        except Exception:  # noqa: BLE001
+            pass
+        for child in window.findChildren(QWidget):
+            try:
+                child.update()
             except TypeError:
                 pass
 

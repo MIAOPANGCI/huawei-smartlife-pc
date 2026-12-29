@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 
 import fluentqt
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -145,6 +145,10 @@ class DeviceDialog(QDialog):
         self._build()
         self.reload(device)
         self._fit_to_content()
+        # 嵌在主窗口内容区里时，主窗口一缩，内容区也跟着缩：监听父控件尺寸变化，
+        # 重新按可用空间收缩/恢复高度，否则详情窗会从窗口底部探出去
+        if self._embedded and parent is not None:
+            parent.installEventFilter(self)
 
     # ==================================================================
     # 构建
@@ -393,18 +397,49 @@ class DeviceDialog(QDialog):
         )
         if self._show_advanced and self._command_panel.isVisible():
             chrome += self._command_panel.sizeHint().height()
-        self.resize(560, max(380, min(700, chrome + body + 18)))
+        width = 560
+        height = max(380, min(700, chrome + body + 18))
+        if self._embedded and self.parentWidget() is not None:
+            # 内容区放不下时按可用空间收窄/收矮，靠内部滚动条兜底
+            host = self.parentWidget()
+            width = min(width, max(280, host.width() - 24))
+            height = min(height, max(220, host.height() - 24))
+        self.resize(width, height)
         self._keep_inside_parent()
 
     def _keep_inside_parent(self) -> None:
-        """嵌入模式下高度变化后别跑出主窗口。"""
+        """嵌入模式下别跑出主窗口：太大先缩到能放下，再把位置夹回内容区。"""
         if not self._embedded or self.parentWidget() is None:
             return
         host = self.parentWidget()
-        x = max(0, min(self.x(), max(0, host.width() - self.width())))
-        y = max(0, min(self.y(), max(0, host.height() - self.height())))
+        # 正在播开场滑入动画时改尺寸/挪位置：先把动画停掉，
+        # 否则动画结束后会把窗口拉回旧坐标，又探出父窗口
+        anim = getattr(self, "_slide_animation", None)
+        if anim is not None:
+            try:
+                anim.stop()
+            except Exception:  # noqa: BLE001 - 动画已销毁
+                pass
+        margin = 12
+        width = min(self.width(), max(280, host.width() - margin * 2))
+        height = min(self.height(), max(220, host.height() - margin * 2))
+        if (width, height) != (self.width(), self.height()):
+            self.resize(width, height)
+        x = max(margin, min(self.x(), max(margin, host.width() - width - margin)))
+        y = max(margin, min(self.y(), max(margin, host.height() - height - margin)))
         if (x, y) != (self.x(), self.y()):
             self.move(x, y)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt 接口
+        # 父控件（主窗口内容区）尺寸变了，重新按内容与可用空间定尺寸
+        if (
+            watched is self.parentWidget()
+            and event.type() == QEvent.Type.Resize
+            and self._embedded
+            and self.isVisible()
+        ):
+            self._fit_to_content()
+        return super().eventFilter(watched, event)
 
     # ---------- 高级信息 ----------
     def _apply_advanced(self, rebuild: bool = False) -> None:
@@ -761,11 +796,7 @@ class DeviceDialog(QDialog):
             widget = preview
             layout.addWidget(widget, 1)
         else:  # 只读文本 / 数值
-            text = (
-                f"{format_number(prop.value)}{unit_of(prop.key) or unit_of(prop.sid)}"
-                if prop.kind == KIND_READONLY_NUMBER
-                else translate_value(prop.value)
-            )
+            text = self._readonly_text(prop, prop.value)
             value = fluentqt.Label(text, row)
             pal = theme().palette
             value.setStyleSheet(
@@ -869,6 +900,13 @@ class DeviceDialog(QDialog):
         return text
 
     @staticmethod
+    def _readonly_text(prop: PropertySpec, value) -> str:
+        """只读项的显示文本（数值带单位，枚举翻译成中文）。"""
+        if prop.kind == KIND_READONLY_NUMBER:
+            return f"{format_number(value)}{unit_of(prop.key) or unit_of(prop.sid)}"
+        return translate_value(value)
+
+    @staticmethod
     def _format_slider_value(prop: PropertySpec, value: float) -> str:
         if prop.is_int:
             text = str(int(round(value)))
@@ -895,10 +933,11 @@ class DeviceDialog(QDialog):
                     slider.blockSignals(True)
                     slider.setValue(int(round(float(fresh.value) * scale)))
                     slider.blockSignals(False)
-            elif prop.kind == KIND_READONLY_NUMBER and isinstance(widget, QLabel):
-                widget.setText(format_number(fresh.value))
-            elif prop.kind == KIND_READONLY_TEXT and isinstance(widget, QLabel):
-                widget.setText(str(fresh.value))
+            elif prop.kind in (KIND_READONLY_NUMBER, KIND_READONLY_TEXT) and isinstance(
+                widget, QLabel
+            ):
+                # 数量变化后也要保留单位 / 枚举中文，不能只写裸数字
+                widget.setText(self._readonly_text(prop, fresh.value))
 
     def _refresh_service_combo(self, specs: list[ServiceSpec]) -> None:
         self._svc_combo.clear()

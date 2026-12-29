@@ -393,7 +393,7 @@ QMainWindow {
     border-radius: 0px;
 }
 
-QToolTip {
+QToolTip, QTipLabel {
     background: @surface_3;
     color: @text;
     border: 1px solid @border;
@@ -770,7 +770,7 @@ QPushButton#PopoverButton:pressed {
 QLabel#BoardTitle {
     font-size: 12px;
     font-weight: 600;
-    color: @text_2;
+    color: @text;
 }
 
 QFrame#MiniCard {
@@ -1070,7 +1070,10 @@ QLabel#FieldLabel {
 }
 
 /* ---------------- 对话框 ---------------- */
-QDialog {
+/* 自定义无边框对话框都是分层透明窗，面板由内部的 DialogPanel 自绘；
+   这里只给系统消息框铺底色，别给 QDialog 整体刷不透明底——否则会在
+   圆角面板外面多出一圈同色矩形，看起来像"窗里又嵌了一层"。 */
+QMessageBox {
     background: @bg_elev;
 }
 #DialogSurface {

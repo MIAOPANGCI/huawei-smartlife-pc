@@ -30,7 +30,7 @@ from .dialogs.camera_dialog import FrameGrabber, VideoView, have_opencv, release
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
-from .widgets.fluent_chrome import adopt_window_material
+from .widgets.fluent_chrome import adopt_window_material, prepare_floating_surface
 from .widgets.rounded_surface import DialogPanel
 from .widgets.volume_menu import show_volume_menu, volume_label
 
@@ -77,7 +77,7 @@ class CameraPopup(QWidget):
             | Qt.WindowStaysOnTopHint
             | Qt.NoDropShadowWindowHint,
         )
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        prepare_floating_surface(self)
         self.setWindowTitle("华为智慧生活 · 实时画面")
         self._targets: list[dict] = []
         self._index = 0

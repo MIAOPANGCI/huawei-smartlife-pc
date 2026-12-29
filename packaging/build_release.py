@@ -135,6 +135,10 @@ def build(version: str) -> str:
         "cv2",
         "--hidden-import",
         "paho.mqtt.client",
+        # FluentQt 运行时会按包目录读取 _icon_aliases.json 等数据文件，
+        # 子模块也是按绑定组织的，用 collect-all 一并收进产物
+        "--collect-all",
+        "fluentqt",
     ]
     for module in EXCLUDES:
         command += ["--exclude-module", module]

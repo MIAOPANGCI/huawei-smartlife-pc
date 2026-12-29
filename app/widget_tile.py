@@ -903,6 +903,14 @@ class TileBoard:
     def click_through(self) -> bool:
         return self._click_through
 
+    def refresh_theme(self) -> None:
+        """主题切换后让所有磁贴按新配色重画（卡片颜色在 paintEvent 里读主题）。"""
+        for tile in self._tiles.values():
+            try:
+                tile.update()
+            except Exception:  # noqa: BLE001 - 已销毁的磁贴跳过
+                pass
+
     def set_options(
         self,
         *,

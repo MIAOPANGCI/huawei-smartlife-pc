@@ -42,7 +42,7 @@ from .. import audio as audio_module
 from ..theme import theme
 from ..widgets import motion
 from ..widgets.glyph_icons import make_icon
-from ..widgets.fluent_chrome import adopt_window_material
+from ..widgets.fluent_chrome import adopt_window_material, prepare_floating_surface
 from ..widgets.repaint_guard import RepaintGuard
 from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
@@ -436,7 +436,7 @@ class CameraDialog(QDialog):
         self.setWindowFlags(
             Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
         )
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        prepare_floating_surface(self)
         self.setMinimumSize(760, 600)
         # 尺寸骤变后补一次整窗重绘，见 RepaintGuard 里的说明
         self._repaint_guard = RepaintGuard(self)
@@ -460,14 +460,18 @@ class CameraDialog(QDialog):
     # ==================================================================
     def _build(self) -> None:
         self._shell = QVBoxLayout(self)
-        self._shell.setContentsMargins(14, 14, 14, 14)
+        # 窗口是分层透明窗 + 系统亚克力，外圈留 14px 阴影边距的话，亚克力会
+        # 把整块窗口矩形铺成一层圆角底板，面板外面再套一圈，看着像"嵌了一层"。
+        # 圆角交给 DWM 裁，面板直接铺满整个窗口。
+        self._shell.setContentsMargins(0, 0, 0, 0)
 
         surface = DialogPanel(radius=8)
+        # 阴影只留对象给 _sync_chrome 调启用/停用，不再挂到面板上
         shadow = QGraphicsDropShadowEffect(surface)
         shadow.setBlurRadius(36)
         shadow.setOffset(0, 8)
         shadow.setColor(QColor(0, 0, 0, 120))
-        surface.setGraphicsEffect(shadow)
+        shadow.setEnabled(False)
         self._surface = surface
         self._shadow = shadow
         self._shell.addWidget(surface)
@@ -573,9 +577,9 @@ class CameraDialog(QDialog):
         self._chrome_bottom.setVisible(not full)
 
         # 全屏还留着 14px 外边距和阴影的话，画面四周会有一圈黑边、边缘还发虚
-        margins = (0, 0, 0, 0) if full else (14, 14, 14, 14)
+        margins = (0, 0, 0, 0)
         self._shell.setContentsMargins(*margins)
-        self._shadow.setEnabled(not full)
+        self._shadow.setEnabled(False)
 
         self._full_btn.setIcon(
             make_icon("restore" if full else "maximize", theme().palette.text_2, 15)

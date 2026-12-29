@@ -225,12 +225,102 @@ def main() -> int:
     dialog._on_send_command()
     check("合法 JSON 正常下发", captured[-1][2] == {"on": 0})
 
+    # ---- 5.1 窗口缩小时详情窗不能探出主窗口内容区 ----
+    from app.widgets import motion
+
+    was_motion = motion.enabled()
+    motion.set_enabled(False)
+    try:
+        window.resize(1080, 700)
+        app.processEvents()
+        dialog.resize(560, 1200)
+        dialog.move(200, 200)
+        dialog._keep_inside_parent()
+        app.processEvents()
+        host = dialog.parentWidget()
+        geo = dialog.geometry()
+        check(
+            "窗口缩小时详情窗不越出内容区",
+            geo.left() >= 0
+            and geo.top() >= 0
+            and geo.right() < host.width()
+            and geo.bottom() < host.height(),
+        )
+    finally:
+        window.resize(1280, 860)
+        motion.set_enabled(was_motion)
+        app.processEvents()
+
+    # ---- 5.2 桌面挂件 / 托盘面板的紧凑卡片跟随窗口材质 ----
+    from PySide6.QtWidgets import QWidget as _ProbeWidget
+    from app.widgets import fluent_chrome
+    from app.widgets.mini_card import MiniDeviceCard
+
+    material_probe = _ProbeWidget()
+    mini_card = MiniDeviceCard(controller.store.get("dev-heater"))
+    fluent_chrome.apply_window_material(material_probe, "acrylic", 90)
+    glass_alpha = mini_card._card_colors()[0].alpha()
+    prior_mode = theme().mode
+    theme().set_mode("light")
+    light_panel_alpha = fluent_chrome.panel_color(theme().palette.bg_elev).alpha()
+    light_card_alpha = mini_card._card_colors()[0].alpha()
+    theme().set_mode(prior_mode)
+    check("浅色材质通透度不被压上限", light_panel_alpha <= 40)
+    check("浅色材质紧凑卡片为半透明", 100 <= light_card_alpha <= 190)
+    fluent_chrome.apply_window_material(material_probe, "solid", 0)
+    solid_alpha = mini_card._card_colors()[0].alpha()
+    check("材质模式下紧凑卡片为半透明玻璃底", glass_alpha < 80)
+    check("纯色模式下紧凑卡片保持不透明", solid_alpha == 255)
+    mini_card.deleteLater()
+    material_probe.deleteLater()
+
     # ---- 6. 主题切换 ----
     window._toggle_theme()
     check("切换到浅色", theme().mode == "light")
     check("QSS 已应用", "QMainWindow" in app.styleSheet())
     window._set_accent("蔚  蓝")
     check("主题色切换", theme().accent_name == "蔚  蓝")
+
+    # 应用 / 任务栏 / 托盘图标都跟着主题色换
+    def _icon_color(icon) -> str:
+        return icon.pixmap(64, 64).toImage().pixelColor(12, 32).name()
+
+    blue = theme().accent_color.lower()
+    check("窗口图标跟随主题色", _icon_color(window.windowIcon()) == blue)
+    check("应用级图标跟随主题色", _icon_color(app.windowIcon()) == blue)
+    check("托盘图标跟随主题色", _icon_color(window.tray.icon) == blue)
+
+    # 提示框不能再是 FluentQt 按钮继承来的黑底，必须走主题表面色
+    from app.widgets.tooltips import tooltip_qss
+
+    tip_qss = tooltip_qss()
+    check(
+        "提示框使用主题表面色（不是黑底）",
+        theme().palette.surface_3 in tip_qss and theme().palette.text in tip_qss,
+    )
+
+    # 只读数值在遥测刷新后仍要带单位（mA / V / kW·h）
+    from app.dialogs.device_dialog import DeviceDialog
+
+    socket_dev = controller.store.get("dev-socket")
+    socket_data = socket_dev.services["powerElectricity"].data
+    socket_data.update({"current": 2805, "voltage": 221})
+    value_dialog = DeviceDialog(socket_dev, show_advanced=True)
+    before = {p.key: w.text() for p, w in value_dialog._rows if hasattr(w, "text")}
+    socket_data.update({"current": 1234, "voltage": 220})
+    value_dialog.reload(socket_dev)
+    after = {p.key: w.text() for p, w in value_dialog._rows if hasattr(w, "text")}
+    check(
+        "只读数值首次带单位",
+        before.get("current") == "2,805mA" and before.get("voltage") == "221V",
+    )
+    check(
+        "只读数值刷新后仍带单位",
+        after.get("current") == "1,234mA" and after.get("voltage") == "220V",
+    )
+    value_dialog.deleteLater()
+    socket_data.pop("current", None)
+    socket_data.pop("voltage", None)
     window._toggle_theme()
     check("切回深色", theme().mode == "dark")
     window._set_accent("华为红")
@@ -312,6 +402,27 @@ def main() -> int:
         panel.height() == panel._surface.layout().minimumSize().height(),
     )
     panel._layout_mode = "grid"
+    # 挂件 / 托盘面板必须避开 WS_EX_TOOLWINDOW 与 Qt.Popup：这两种窗口
+    # 浮窗必须是分层透明窗才吃得到每像素透明（WCA 亚克力），
+    # 底盘透明度由 panel_color 按通透度计算
+    panel_type = window.tray_panel.windowFlags() & Qt.WindowType_Mask
+    check("挂件是分层透明窗", window.board.testAttribute(Qt.WA_TranslucentBackground))
+    check("托盘面板是 Qt.Popup（点外自动收起）", panel_type == Qt.Popup)
+    window._save_settings = lambda: None
+    fluent_chrome.adopt_window_material(window.board)
+    window._set_window_material("acrylic")
+    window._set_window_material_strength(60)
+    check("材质同步到挂件", window.board._applied_material == "acrylic")
+    check("通透度同步到挂件", window.board._applied_strength == 60)
+    check(
+        "材质模式下挂件面板底色为半透明",
+        fluent_chrome.panel_color(theme().palette.bg_elev).alpha() == 102,
+    )
+    window._set_window_material("solid")
+    check(
+        "纯色模式下挂件面板底色不透明",
+        fluent_chrome.panel_color(theme().palette.bg_elev).alpha() == 255,
+    )
 
     board = window.board
     window._sync_board_devices()

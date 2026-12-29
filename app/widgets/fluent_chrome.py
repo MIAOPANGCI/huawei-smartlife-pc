@@ -88,6 +88,35 @@ class _CompositionAttrData(ctypes.Structure):
     ]
 
 
+def prepare_floating_surface(window) -> None:
+    """浮动顶层窗的窗口表面：分层透明窗口（``WA_TranslucentBackground``）。
+
+    设置窗、挂件、托盘面板、画面浮层都是无边框顶层窗，靠每像素透明画出
+    抗锯齿圆角。系统毛玻璃走 ``_dwm_apply_backdrop`` 的 WCA 亚克力，底色
+    透明度由 ``panel_color`` 按通透度算，与主界面保持一致。
+    """
+    window.setAttribute(Qt.WA_TranslucentBackground, True)
+    window.setAutoFillBackground(False)
+
+
+def _set_rounded_window_corners(hwnd: int, rounded: bool) -> None:
+    """让 DWM 把整个窗口外轮廓裁成圆角（Windows 11 起支持）。
+
+    亚克力 / 云母的模糊底铺满整个窗口矩形，面板自绘圆角挡不住四个角，
+    所以靠 ``DWMWA_WINDOW_CORNER_PREFERENCE`` 裁剪，边缘还带抗锯齿。
+    """
+    try:
+        preference = ctypes.c_int(2 if rounded else 0)  # 2 = DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(hwnd),
+            33,  # DWMWA_WINDOW_CORNER_PREFERENCE
+            ctypes.byref(preference),
+            ctypes.sizeof(preference),
+        )
+    except Exception:  # noqa: BLE001 - Win10 / 非 Windows 没有这个属性
+        pass
+
+
 def _dwm_apply_backdrop(window, material: str) -> None:
     """普通顶层窗（弹窗 / 托盘面板 / 挂件）的系统毛玻璃。
 
@@ -102,6 +131,8 @@ def _dwm_apply_backdrop(window, material: str) -> None:
         return
     if hwnd <= 0:
         return
+    # 有材质时把窗口外轮廓裁圆，否则四角会漏出方形尖角
+    _set_rounded_window_corners(hwnd, material != "solid")
     try:
         palette = theme().palette
         base = QColor(palette.window_bg)
@@ -158,6 +189,12 @@ def refresh_material_windows() -> None:
             if window is None:
                 continue
             apply_window_material(window, material, strength)
+            # 卡片这类半透明自绘子控件也要重画，否则切材质后仍留着旧底色
+            for child in window.findChildren(QWidget):
+                try:
+                    child.update()
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception:  # noqa: BLE001 - 已销毁的对象跳过
             continue
 

@@ -36,6 +36,7 @@ from ..widgets.fluent_chrome import (
     DEFAULT_STRENGTH,
     MATERIALS,
     adopt_window_material,
+    prepare_floating_surface,
     panel_color,
     MAX_STRENGTH,
     normalize_material,
@@ -173,7 +174,7 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("设置")
         self.setModal(True)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        prepare_floating_surface(self)
         self._drag_offset: QPoint | None = None
 
         screen = QGuiApplication.primaryScreen()

@@ -12,13 +12,14 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import autostart, dispatch
 from .controller import APP_DIR, UI_SETTINGS_PATH
 from .main_window import MainWindow
-from .theme import DEFAULT_ACCENT, apply_font, set_theme
+from .theme import DEFAULT_ACCENT, apply_font, set_theme, theme
+from .widgets.glyph_icons import make_app_icon
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,26 +120,7 @@ def install_exception_hook() -> None:
     sys.excepthook = hook
 
 
-# ---------------------------------------------------------------------------
-# 图标
-# ---------------------------------------------------------------------------
-def make_app_icon(accent: str = "#d92b3a") -> QIcon:
-    """用代码画一个应用图标，避免打包图片资源。"""
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(2, 2, 60, 60, 14, 14)
-    painter.fillPath(path, QColor(accent))
-    painter.setPen(QColor("#ffffff"))
-    font = QFont()
-    font.setPointSize(30)
-    font.setWeight(QFont.Bold)
-    painter.setFont(font)
-    painter.drawText(pixmap.rect(), Qt.AlignCenter, "H")
-    painter.end()
-    return QIcon(pixmap)
+# 图标统一在 app.widgets.glyph_icons 里画（应用 / 任务栏 / 托盘共用一份）
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     set_theme(mode, accent)
     # 字体要在任何控件创建之前装上，否则先建的那批控件还是旧字体
     apply_font(str(settings.get("font_family", "") or ""))
-    app.setWindowIcon(make_app_icon())
+    # 任务栏 / Alt-Tab 用应用图标，启动时就用当前主题色（之前固定红色）
+    app.setWindowIcon(make_app_icon(theme().accent_color))
     # 主线程投递器：所有跨线程回调都经它回到主线程（见 app/dispatch.py）
     dispatch.attach()
 

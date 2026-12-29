@@ -24,7 +24,7 @@ from huawei_smartlife.models import Device
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.mini_card import MiniDeviceCard
-from .widgets.fluent_chrome import adopt_window_material
+from .widgets.fluent_chrome import adopt_window_material, prepare_floating_surface
 from .widgets.rounded_surface import DialogPanel
 
 PANEL_WIDTH = 328
@@ -52,7 +52,7 @@ class TrayPanel(QWidget):
             # 会在圆角外面描出一个方形轮廓，看起来就是"角上方方的"
             Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint,
         )
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        prepare_floating_surface(self)
         self.setWindowTitle("华为智慧生活 · 托盘项目")
         self._layout_mode = "list" if layout_mode == "list" else "grid"
         self._devices: list[Device] = []
