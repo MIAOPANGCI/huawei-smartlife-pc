@@ -242,6 +242,35 @@ def rgba(color: str, alpha: float) -> str:
     return f"rgba({r}, {g}, {b}, {max(0.0, min(1.0, alpha)):.3f})"
 
 
+def to_qcolor(value: str, fallback_alpha: float | None = None):
+    """把调色板字符串转成 QColor：兼容 ``#rrggbb`` 和 QSS 的 ``rgba(r, g, b, a)``。
+
+    **不要**直接 ``QColor("rgba(...)")``——Qt 的 QColor 不认识 QSS 这种写法，
+    会得到一个无效颜色，画出来是纯黑（设备卡片选中态全黑就是这么来的）。
+    """
+    from PySide6.QtGui import QColor
+
+    text = (value or "").strip()
+    if text.startswith("rgba"):
+        inner = text[text.find("(") + 1 : text.rfind(")")]
+        parts = [part.strip() for part in inner.split(",")]
+        if len(parts) == 4:
+            try:
+                red, green, blue = (int(round(float(part))) for part in parts[:3])
+                alpha = float(parts[3])
+                if fallback_alpha is not None:
+                    alpha = fallback_alpha
+                color = QColor(red, green, blue)
+                color.setAlphaF(max(0.0, min(1.0, alpha)))
+                return color
+            except ValueError:
+                pass
+    color = QColor(text)
+    if color.isValid() and fallback_alpha is not None:
+        color.setAlphaF(max(0.0, min(1.0, fallback_alpha)))
+    return color
+
+
 def _luminance(color: str) -> float:
     """相对亮度（WCAG 公式），用于决定强调色上的文字颜色。"""
 

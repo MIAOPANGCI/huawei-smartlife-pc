@@ -3,15 +3,16 @@
 左侧是「已显示」列表（顺序即展示顺序，可拖动也可用按钮上下移动），
 右侧是「可选设备」（点一下就加进左侧）。
 
-外壳与设置对话框一致：无边框 + 自绘 8px 圆角面板；按钮/文字走 FluentQt。
+窗口外壳和主窗口一致：``fluentqt.Window``（系统标题栏 + 圆角 + Mica 背景），
+标题栏里放品牌标记 + 页面标题；``exec()`` 用局部事件循环模拟模态，
+保持和原 QDialog 一致的 ``Accepted`` / ``Rejected`` 返回值。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-
 import fluentqt
+from PySide6.QtCore import QEventLoop, QSize, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -28,6 +29,7 @@ from huawei_smartlife.models import Device
 
 from ..theme import theme
 from ..widgets.glyph_icons import make_icon
+from ..widgets.title_bar import _Logo
 
 DEV_ID_ROLE = Qt.UserRole + 1
 
@@ -55,8 +57,11 @@ def _list_qss() -> str:
     )
 
 
-class DevicePickerDialog(QDialog):
+class DevicePickerDialog(fluentqt.Window):
     """选择「哪些设备显示」以及「按什么顺序显示」。"""
+
+    Accepted = QDialog.Accepted
+    Rejected = QDialog.Rejected
 
     def __init__(
         self,
@@ -68,83 +73,113 @@ class DevicePickerDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setModal(True)
-        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setMinimumSize(700, 480)
-        self.resize(740, 520)
-        self._drag_offset: QPoint | None = None
+        self.setCustomWindowChromeEnabled(True)
+        try:
+            self.setChromeInteractive(True)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.setBackdropEffect(fluentqt.BackdropEffect.Mica)
+        except Exception:  # noqa: BLE001
+            try:
+                self.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+            except Exception:  # noqa: BLE001
+                pass
+        self.setMinimumSize(760, 600)
+        self.resize(780, 620)
+        self._result = self.Rejected
+        self._loop: QEventLoop | None = None
 
         self._devices = {device.dev_id: device for device in devices}
         self._max_count = max_count
         self._title_text = title
 
+        self._build_titlebar()
         self._build()
         self._fill(selected_ids)
 
     # ==================================================================
-    # 外壳：Fluent 圆角面板 + 可拖动
+    # 模态：局部事件循环
     # ==================================================================
-    def paintEvent(self, event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        pal = theme().palette
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(rect, 8, 8)
-        painter.fillPath(path, QColor(pal.bg_elev))
-        painter.setPen(QPen(QColor(pal.border), 1))
-        painter.drawPath(path)
-        painter.end()
+    def exec(self) -> int:
+        self._result = self.Rejected
+        self.setWindowModality(Qt.ApplicationModal)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        loop = QEventLoop(self)
+        self._loop = loop
+        loop.exec()
+        self._loop = None
+        return self._result
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.LeftButton and event.position().y() < 56:
-            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            event.accept()
-            return
-        super().mousePressEvent(event)
+    def accept(self) -> None:
+        self._result = self.Accepted
+        self._finish()
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_offset)
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
+    def reject(self) -> None:
+        self._result = self.Rejected
+        self._finish()
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        self._drag_offset = None
-        super().mouseReleaseEvent(event)
+    def _finish(self) -> None:
+        self.hide()
+        if self._loop is not None:
+            self._loop.quit()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        self._result = self.Rejected
+        if self._loop is not None:
+            self._loop.quit()
+        super().closeEvent(event)
+
+    # ==================================================================
+    # 标题栏：和主窗口一致（品牌标记 + 标题）
+    # ==================================================================
+    def _build_titlebar(self) -> None:
+        bar = QWidget()
+        bar.setStyleSheet("background: transparent;")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(12, 0, 8, 0)
+        layout.setSpacing(8)
+        layout.addWidget(_Logo(20), 0, Qt.AlignVCenter)
+        label = QLabel("华为智慧生活")
+        label.setStyleSheet(
+            f"font-size: 13px; font-weight: 600; color: {theme().palette.text};"
+            " background: transparent;"
+        )
+        layout.addWidget(label, 0, Qt.AlignVCenter)
+        sub = QLabel(self._title_text)
+        sub.setStyleSheet(
+            f"font-size: 12px; color: {theme().palette.text_3}; background: transparent;"
+        )
+        layout.addWidget(sub, 0, Qt.AlignVCenter)
+        layout.addStretch(1)
+        try:
+            self.titleBar().setContentWidget(bar)
+            self.titleBar().refreshChromeExclusions()
+        except Exception:  # noqa: BLE001 - 个别平台没有标题栏内容区
+            pass
 
     # ==================================================================
     # 构建
     # ==================================================================
     def _build(self) -> None:
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-
         shell = QWidget()
+        shell.setAttribute(Qt.WA_TranslucentBackground, True)
         shell.setStyleSheet("background: transparent;")
-        outer.addWidget(shell)
         box = QVBoxLayout(shell)
-        box.setContentsMargins(24, 18, 24, 16)
+        box.setContentsMargins(24, 16, 24, 18)
         box.setSpacing(10)
 
         head = QHBoxLayout()
         head.setSpacing(8)
         title = fluentqt.Label(self._title_text, shell)
         title.setStyleSheet(
-            f"font-size: 20px; font-weight: 600; color: {theme().palette.text};"
+            f"font-size: 22px; font-weight: 600; color: {theme().palette.text};"
+            " background: transparent;"
         )
         head.addWidget(title)
         head.addStretch(1)
-        close = fluentqt.Button(shell)
-        close.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
-        close.setText("✕")
-        close.setFixedSize(34, 30)
-        close.setToolTip("关闭")
-        close.setCursor(Qt.PointingHandCursor)
-        close.clicked.connect(self.reject)
-        head.addWidget(close)
         box.addLayout(head)
 
         limit_text = f"，最多 {self._max_count} 个" if self._max_count else ""
@@ -165,6 +200,7 @@ class DevicePickerDialog(QDialog):
         box.addLayout(body, 1)
 
         box.addLayout(self._build_footer())
+        self.setContentWidget(shell)
 
     def _section_label(self, text: str, parent: QWidget) -> QLabel:
         label = QLabel(text)
