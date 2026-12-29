@@ -189,6 +189,41 @@ def main() -> int:
     check("拖不透明度发出信号", opacity_picks == [60])
     check("不透明度标签跟着变", tile_dialog._tile_opacity_label.text() == "60%")
 
+    # ---- 5d. 托盘右键菜单自选 ----
+    from app.tray import TrayController, DEFAULT_TRAY_MENU_ITEMS, TRAY_MENU_ITEMS  # noqa: E402
+
+    menu_dialog = SettingsDialog(
+        "138****0000", [("h1", "我的家")], "all",
+        tray_menu_items=["open_tiles", "open_main"], autostart_enabled=False,
+    )
+    check("托盘菜单只开了指定两项",
+          [k for k, box in menu_dialog._tray_menu_boxes.items() if box.isChecked()]
+          == ["open_main", "open_tiles"])
+    check("「退出」不可被隐藏", "quit" not in menu_dialog._tray_menu_boxes)
+    tray_picks: list[list[str]] = []
+    menu_dialog.tray_menu_changed.connect(tray_picks.append)
+    menu_dialog._tray_menu_boxes["tile_locked"].setChecked(True)
+    app.processEvents()
+    check("勾选后按菜单固定顺序发出信号",
+          tray_picks and tray_picks[-1] == ["open_main", "open_tiles", "tile_locked"])
+    menu_dialog._tray_menu_boxes["open_main"].setChecked(False)
+    app.processEvents()
+    check("取消勾选同步发出", tray_picks[-1] == ["open_tiles", "tile_locked"])
+    menu_dialog.close()
+
+    tray = TrayController(None)
+    check("默认菜单精简为 5 项 + 退出",
+          tray.menu_action_texts()
+          == [label for key, label in TRAY_MENU_ITEMS if key in DEFAULT_TRAY_MENU_ITEMS]
+          + ["退出"])
+    check("磁贴锁定默认不在菜单里", "锁定磁贴位置" not in tray.menu_action_texts())
+    tray.set_menu_items(["tile_locked", "open_main", "不存在", "open_main"])
+    check("非法项被过滤、重复去重、顺序固定",
+          tray.menu_action_texts() == ["打开主界面", "锁定磁贴位置", "退出"])
+    tray.set_menu_items([])
+    check("全部取消后只剩退出", tray.menu_action_texts() == ["退出"])
+    tray.set_menu_items(list(DEFAULT_TRAY_MENU_ITEMS))
+
     check("字体候选第一项是系统默认",
           tile_dialog._font_combo.itemData(0) == "")
     font_picks: list[str] = []
@@ -292,6 +327,15 @@ def main() -> int:
     hidden._set_tile_opacity(10)
     check("不透明度低于下限被夹住", hidden.tile_board.opacity >= 0.45)
     hidden._set_tile_opacity(86)
+
+    # 托盘右键菜单：写设置 + 立即重建菜单
+    hidden._set_tray_menu_items(["open_wall", "open_main"])
+    check("托盘菜单写进设置",
+          hidden._settings.get("tray_menu_items") == ["open_main", "open_wall"])
+    check("托盘菜单立即生效",
+          hidden.tray.menu_action_texts() == ["打开主界面", "多路同屏", "退出"])
+    hidden._settings.pop("tray_menu_items", None)
+    hidden._set_tray_menu_items(list(DEFAULT_TRAY_MENU_ITEMS))
 
     # 字体：写设置 + 应用到整个应用 + 写进样式表
     from app import theme as theme_module

@@ -34,7 +34,7 @@ from .dialogs.camera_wall import CameraWall
 from .dialogs.device_dialog import DeviceDialog
 from .dialogs.device_picker import DevicePickerDialog
 from .dialogs.settings_dialog import SettingsDialog
-from .tray import TrayController
+from .tray import TrayController, sanitize_tray_menu_items
 from .tray_panel import TrayPanel
 from .widget_board import WidgetBoard
 from .widget_tile import DEFAULT_OPACITY, MAX_TILES, TileBoard
@@ -176,7 +176,13 @@ class MainWindow(fluentqt.Window):
         if not isinstance(board_state, dict):
             board_state = {}
 
-        self.tray = TrayController(make_app_icon(theme().accent_color), self)
+        self.tray = TrayController(
+            make_app_icon(theme().accent_color),
+            self,
+            menu_items=self._tray_menu_items(),
+            tile_locked=bool(self._settings.get("tiles_locked", False)),
+            tile_click_through=bool(self._settings.get("tiles_click_through", False)),
+        )
         # 面板与挂件都是独立顶层窗口（parent=None，见各自构造函数的说明），
         # 由主窗口持有引用，避免主窗口最小化时被连带隐藏。
         self.tray_panel = TrayPanel(tray_layout)
@@ -592,6 +598,18 @@ class MainWindow(fluentqt.Window):
             "要关掉请到「设置 → 桌面磁贴」或托盘菜单",
             "warning" if enabled else "info",
         )
+
+    # ---- 托盘右键菜单：自选显示哪些条目 ----
+    def _tray_menu_items(self) -> list[str]:
+        return sanitize_tray_menu_items(self._settings.get("tray_menu_items"))
+
+    def _set_tray_menu_items(self, keys) -> None:
+        """改右键菜单：存设置 + 立即重建托盘菜单（不用重启）。"""
+        picked = sanitize_tray_menu_items(keys)
+        self._settings["tray_menu_items"] = picked
+        self._save_settings()
+        self.tray.set_menu_items(picked)
+        _LOGGER.info("托盘右键菜单：%s", "、".join(picked) or "（仅退出）")
 
     def _on_tile_command(self, dev_id: str, sid: str, data: dict) -> None:
         """卡片上的加减温度 / 切模式：直接下发，状态等设备回传。"""
@@ -1125,6 +1143,7 @@ class MainWindow(fluentqt.Window):
             tile_click_through=bool(self._settings.get("tiles_click_through", False)),
             font_family=str(self._settings.get("font_family", "")),
             board_restore=bool(self._settings.get("board_restore", True)),
+            tray_menu_items=self._tray_menu_items(),
             parent=self,
         )
         dialog.mode_changed.connect(self._set_mode)
@@ -1145,6 +1164,7 @@ class MainWindow(fluentqt.Window):
         dialog.tile_opacity_changed.connect(self._set_tile_opacity)
         dialog.font_changed.connect(self._set_font_family)
         dialog.board_restore_changed.connect(self._set_board_restore)
+        dialog.tray_menu_changed.connect(self._set_tray_menu_items)
         dialog.update_ready.connect(self._on_update_ready)
         dialog.autostart_changed.connect(
             lambda enabled: self._set_autostart(dialog, enabled)

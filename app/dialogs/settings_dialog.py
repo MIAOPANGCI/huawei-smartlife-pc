@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -30,12 +31,13 @@ from PySide6.QtWidgets import (
 )
 
 from .. import audio as audio_module
+from ..tray import TRAY_MENU_ITEMS, sanitize_tray_menu_items
 from .. import autostart, updater
 from ..theme import ACCENT_PRESETS, available_fonts, theme
 from ..workers import run_async
 from huawei_smartlife.version import VERSION
 
-DIALOG_WIDTH = 960
+DIALOG_WIDTH = 900
 
 # 默认音量的下限。不给 0：设成 0 等于"开机就没声音"，用户会以为功能坏了，
 # 真想静音在画面里点一下喇叭更直观。
@@ -124,6 +126,7 @@ class SettingsDialog(QDialog):
     tile_opacity_changed = Signal(int)
     font_changed = Signal(str)
     board_restore_changed = Signal(bool)
+    tray_menu_changed = Signal(list)
     autostart_changed = Signal(bool)
     update_ready = Signal(str)
     logout_requested = Signal()
@@ -150,6 +153,7 @@ class SettingsDialog(QDialog):
         font_family: str = "",
         board_restore: bool = True,
         autostart_enabled: bool | None = None,
+        tray_menu_items: list[str] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -182,6 +186,7 @@ class SettingsDialog(QDialog):
         self._tile_click_through = bool(tile_click_through)
         self._font_family = str(font_family or "")
         self._board_restore = bool(board_restore)
+        self._tray_menu_items = sanitize_tray_menu_items(tray_menu_items)
         self._autostart_enabled = (
             autostart.is_enabled() if autostart_enabled is None else bool(autostart_enabled)
         )
@@ -239,8 +244,8 @@ class SettingsDialog(QDialog):
         shell.setStyleSheet("background: transparent;")
         outer.addWidget(shell)
         box = QVBoxLayout(shell)
-        box.setContentsMargins(28, 20, 28, 18)
-        box.setSpacing(12)
+        box.setContentsMargins(24, 16, 24, 14)
+        box.setSpacing(10)
 
         head = QHBoxLayout()
         title = fluentqt.Label("设置", shell, fluentTypography=fluentqt.FontRole.BodyLargeStrong)
@@ -270,13 +275,13 @@ class SettingsDialog(QDialog):
         content = QWidget()
         content.setStyleSheet("background: transparent;")
         page = QVBoxLayout(content)
-        page.setContentsMargins(0, 0, 8, 0)
-        page.setSpacing(14)
+        page.setContentsMargins(0, 0, 6, 0)
+        page.setSpacing(12)
         self._scroll.setWidget(content)
         box.addWidget(self._scroll, 1)
 
         columns = QHBoxLayout()
-        columns.setSpacing(24)
+        columns.setSpacing(18)
         left_host, self._left = self._column()
         right_host, self._right = self._column()
         columns.addWidget(left_host, 1)
@@ -292,6 +297,7 @@ class SettingsDialog(QDialog):
         self._build_camera(self._right)
         self._build_board(self._right)
         self._build_tiles(self._right)
+        self._build_tray_menu(self._right)
         self._build_diagnosis(self._right)
         self._build_about(self._right)
         self._right.addStretch(1)
@@ -312,7 +318,7 @@ class SettingsDialog(QDialog):
         host.setStyleSheet("background: transparent;")
         box = QVBoxLayout(host)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(14)
+        box.setSpacing(10)
         return host, box
 
     def _group(self, layout: QVBoxLayout, title: str):
@@ -373,7 +379,7 @@ class SettingsDialog(QDialog):
         self._fill_combo(self._font_combo, available_fonts(), self._font_family)
         self._font_combo.setToolTip("只列出本机已装的字体；选「系统默认」跟随 Windows 设置")
         self._font_combo.currentIndexChanged.connect(self._on_font_changed)
-        self._row(group, "字体", "整个界面使用的字体，选完立即生效", self._font_combo)
+        self._row(group, "字体", "整个界面使用的字体，立即生效", self._font_combo)
 
         self._motion_box = _SwitchCheck(self._motion_enabled, self)
         self._motion_box.setChecked(self._motion_enabled)
@@ -728,6 +734,57 @@ class SettingsDialog(QDialog):
             self._tile_click_through_box,
         )
 
+    # ---- 托盘右键菜单 ----
+    def _build_tray_menu(self, layout: QVBoxLayout) -> None:
+        """一张紧凑卡片 + 两列复选框：8 个条目按行排开只占四行高度。"""
+        card = fluentqt.Card(self)
+        box = QVBoxLayout(card)
+        box.setContentsMargins(16, 12, 16, 12)
+        box.setSpacing(4)
+
+        title = QLabel("托盘菜单", card)
+        title.setStyleSheet(
+            f"font-size: 13px; font-weight: 600; color: {theme().palette.text};"
+            " background: transparent;"
+        )
+        box.addWidget(title)
+        hint = QLabel("勾选要出现在托盘右键菜单里的条目；「退出」始终显示。改完立即生效。", card)
+        hint.setStyleSheet(
+            f"font-size: 11px; color: {theme().palette.text_3}; background: transparent;"
+        )
+        hint.setWordWrap(True)
+        box.addWidget(hint)
+
+        grid_host = QWidget(card)
+        grid_host.setStyleSheet("background: transparent;")
+        grid = QGridLayout(grid_host)
+        grid.setContentsMargins(0, 6, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        self._tray_menu_boxes: dict[str, QCheckBox] = {}
+        for index, (key, label) in enumerate(TRAY_MENU_ITEMS):
+            check = fluentqt.CheckBox(label, grid_host)
+            check.setChecked(key in self._tray_menu_items)
+            check.setCursor(Qt.PointingHandCursor)
+            check.toggled.connect(self._on_tray_menu_toggled)
+            self._tray_menu_boxes[key] = check
+            grid.addWidget(check, index // 2, index % 2)
+        box.addWidget(grid_host)
+        layout.addWidget(card)
+
+    def _on_tray_menu_toggled(self, _checked: bool) -> None:
+        picked = [
+            key
+            for key, _label in TRAY_MENU_ITEMS
+            if key in self._tray_menu_boxes and self._tray_menu_boxes[key].isChecked()
+        ]
+        if picked == self._tray_menu_items:
+            return
+        self._tray_menu_items = picked
+        self.tray_menu_changed.emit(picked)
+
     @staticmethod
     def _fill_combo(combo, options: list[tuple[str, str]], current: str) -> None:
         index = 0
@@ -852,9 +909,14 @@ class SettingsDialog(QDialog):
         natural = body + 120
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
-            height = min(natural, max(380, int(screen.availableGeometry().height() * 0.85)))
+            # 封顶 660px：设置项变多后自然高度能到 1100+，整窗撑满屏幕很难看，
+            # 超出的部分交给中间滚动区
+            height = min(
+                natural,
+                max(420, min(660, int(screen.availableGeometry().height() * 0.8))),
+            )
         else:
-            height = natural
+            height = min(natural, 660)
         self.resize(self.width(), height)
 
     # ==================================================================
