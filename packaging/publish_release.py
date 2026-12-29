@@ -126,7 +126,7 @@ Windows 10/11 x64。解压即用，**不需要安装 Python**。
 
 ### 下载
 
-- `{APP_NAME}-{version}-win64.zip`（约 129 MB）
+- `{APP_NAME}-{version}-win64.zip`（约 140 MB）
 
 解压后双击 `{APP_NAME}.exe`。
 
