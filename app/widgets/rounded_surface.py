@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QWidget
 
 from ..theme import theme
+from .fluent_chrome import panel_color
 
 
 class RoundedSurface(QFrame):
@@ -78,7 +79,8 @@ class DialogPanel(RoundedSurface):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(rect, self._radius, self._radius)
-        painter.fillPath(path, QColor(palette.bg_elev))
+        # 云母 / 亚克力下留出透明度，让 DWM 的系统毛玻璃透上来
+        painter.fillPath(path, panel_color(palette.bg_elev))
         painter.setPen(QPen(QColor(palette.border), 1))
         painter.drawPath(path)
         painter.end()

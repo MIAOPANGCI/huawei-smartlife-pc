@@ -49,6 +49,7 @@ from .widgets.fluent_chrome import (
     install_titlebar_backdrop,
     normalize_material,
     normalize_strength,
+    refresh_material_windows,
 )
 from .widgets.title_bar import TitleBar
 from .widgets.toast import ToastHost
@@ -1236,6 +1237,8 @@ class MainWindow(fluentqt.Window):
             self._current_window_material(),
             self._settings.get("window_material_strength"),
         )
+        # 弹窗 / 托盘面板 / 挂件等浮动窗口一起换材质
+        refresh_material_windows()
         if hasattr(self, "dashboard"):
             # 卡片底色跟材质走（云母/亚克力下半透明玻璃底）
             self.dashboard.apply_theme()
@@ -1251,10 +1254,9 @@ class MainWindow(fluentqt.Window):
 
     def _set_window_material_strength(self, value: int) -> None:
         material = self._current_window_material()
-        strength = normalize_strength(value, material)
-        self._settings["window_material_strength"] = strength
+        self._settings["window_material_strength"] = normalize_strength(value, material)
         self._save_settings()
-        apply_window_material(self, material, strength)
+        self._apply_window_material()
 
     def _set_raw_protocol(self, enabled: bool) -> None:
         """日志显示原始报文：存盘、通知控制器，并把遥测展开。

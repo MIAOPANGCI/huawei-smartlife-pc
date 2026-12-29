@@ -29,7 +29,11 @@ from huawei_smartlife.models import Device
 
 from ..theme import theme
 from ..widgets.glyph_icons import make_icon
-from ..widgets.fluent_chrome import WindowBackdrop, install_titlebar_backdrop
+from ..widgets.fluent_chrome import (
+    WindowBackdrop,
+    adopt_window_material,
+    install_titlebar_backdrop,
+)
 from ..widgets.title_bar import _Logo
 
 DEV_ID_ROLE = Qt.UserRole + 1
@@ -199,7 +203,12 @@ class DevicePickerDialog(fluentqt.Window):
         box.addLayout(body, 1)
 
         box.addLayout(self._build_footer())
+        self._backdrop_widget = shell
         self.setContentWidget(shell)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        super().showEvent(event)
+        adopt_window_material(self)
 
     def _section_label(self, text: str, parent: QWidget) -> QLabel:
         label = QLabel(text)

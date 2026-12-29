@@ -42,6 +42,7 @@ from .. import audio as audio_module
 from ..theme import theme
 from ..widgets import motion
 from ..widgets.glyph_icons import make_icon
+from ..widgets.fluent_chrome import adopt_window_material
 from ..widgets.repaint_guard import RepaintGuard
 from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
@@ -1114,6 +1115,7 @@ class CameraDialog(QDialog):
         if not self._slid_in:
             self._slid_in = True
             motion.slide_in(self)
+        adopt_window_material(self)
         self.raise_()
         self.activateWindow()
 

@@ -34,6 +34,7 @@ from huawei_smartlife.camera import RtspCamera
 from .. import audio as audio_module
 from ..theme import theme
 from ..widgets.glyph_icons import make_icon
+from ..widgets.fluent_chrome import adopt_window_material
 from ..widgets.repaint_guard import RepaintGuard
 from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
@@ -637,6 +638,10 @@ class CameraWall(QDialog):
         for tile in self._tiles.values():
             tile.set_audio(False)
             tile.stop()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        super().showEvent(event)
+        adopt_window_material(self)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         self.stop_all()

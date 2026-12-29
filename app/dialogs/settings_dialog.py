@@ -35,6 +35,8 @@ from ..tray import TRAY_MENU_ITEMS, sanitize_tray_menu_items
 from ..widgets.fluent_chrome import (
     DEFAULT_STRENGTH,
     MATERIALS,
+    adopt_window_material,
+    panel_color,
     MAX_STRENGTH,
     normalize_material,
     normalize_strength,
@@ -227,10 +229,14 @@ class SettingsDialog(QDialog):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(rect, 8, 8)
-        painter.fillPath(path, QColor(palette.bg_elev))
+        painter.fillPath(path, panel_color(palette.bg_elev))
         painter.setPen(QPen(QColor(palette.border), 1))
         painter.drawPath(path)
         painter.end()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        super().showEvent(event)
+        adopt_window_material(self)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton and event.position().y() < 56:

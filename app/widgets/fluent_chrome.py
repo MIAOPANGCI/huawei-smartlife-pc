@@ -14,6 +14,10 @@
 
 from __future__ import annotations
 
+import ctypes
+import weakref
+from ctypes import wintypes
+
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
@@ -50,6 +54,112 @@ def material_active() -> bool:
 
 def current_material_state() -> tuple[str, int]:
     return _CURRENT_MATERIAL, _CURRENT_STRENGTH
+
+
+def panel_color(color_str: str) -> QColor:
+    """弹窗 / 面板底色：纯色材质下不透明；云母/亚克力下按通透度留出透明，
+    让 DWM 的系统毛玻璃从后面透上来。"""
+    color = QColor(color_str)
+    material, strength = current_material_state()
+    if material == "solid":
+        return color
+    color.setAlphaF(1.0 - normalize_strength(strength, material) / 100.0)
+    return color
+
+
+# 已经套过材质（或待跟随切换）的浮动窗口；用弱引用避免拦住关闭回收
+_MATERIAL_WINDOWS: "weakref.WeakSet" = weakref.WeakSet()
+
+
+class _AccentPolicy(ctypes.Structure):
+    _fields_ = [
+        ("AccentState", ctypes.c_int),
+        ("AccentFlags", ctypes.c_int),
+        ("GradientColor", ctypes.c_uint),
+        ("AnimationId", ctypes.c_int),
+    ]
+
+
+class _CompositionAttrData(ctypes.Structure):
+    _fields_ = [
+        ("Attribute", ctypes.c_int),
+        ("Data", ctypes.c_void_p),
+        ("SizeOfData", ctypes.c_size_t),
+    ]
+
+
+def _dwm_apply_backdrop(window, material: str) -> None:
+    """普通顶层窗（弹窗 / 托盘面板 / 挂件）的系统毛玻璃。
+
+    这些窗口是 Qt 的 layered 透明窗，``DWMWA_SYSTEMBACKDROP_TYPE`` 对它们
+    不生效（实测只得到均匀灰底），所以走 Windows 的
+    ``SetWindowCompositionAttribute``（ACCENT_ENABLE_ACRYLICBLURBEHIND）：
+    真正的后台模糊 + 一层主题色色调。失败时再退回 DWM 属性。
+    """
+    try:
+        hwnd = int(window.winId())
+    except Exception:  # noqa: BLE001
+        return
+    if hwnd <= 0:
+        return
+    try:
+        palette = theme().palette
+        base = QColor(palette.window_bg)
+        policy = _AccentPolicy()
+        if material == "solid":
+            policy.AccentState = 0          # ACCENT_DISABLED
+            policy.AccentFlags = 0
+            policy.GradientColor = 0
+        else:
+            # 色调跟着主题底色走（深色模式压暗、浅色模式提亮），alpha 别太大，
+            # 否则会把背景模糊糊死、看起来又变回不透明的纯色
+            tint_alpha = 70 if material == "mica" else 110
+            policy.AccentState = 4          # ACCENT_ENABLE_ACRYLICBLURBEHIND
+            policy.AccentFlags = 2
+            policy.GradientColor = (
+                (tint_alpha << 24)
+                | (base.blue() << 16)
+                | (base.green() << 8)
+                | base.red()
+            )                               # 注意是 ABGR
+        data = _CompositionAttrData(
+            19,                             # WCA_ACCENT_POLICY
+            ctypes.cast(ctypes.pointer(policy), ctypes.c_void_p),
+            ctypes.sizeof(policy),
+        )
+        ok = ctypes.windll.user32.SetWindowCompositionAttribute(
+            wintypes.HWND(hwnd), ctypes.byref(data)
+        )
+        if ok:
+            return
+    except Exception:  # noqa: BLE001 - 旧系统 / 非 Windows
+        pass
+    try:
+        kind = {"solid": 1, "mica": 2, "acrylic": 3}.get(material, 1)
+        value = ctypes.c_int(kind)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(hwnd), 38, ctypes.byref(value), ctypes.sizeof(value)
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def adopt_window_material(window) -> None:
+    """窗口显示时套用当前全局材质并登记，之后切换材质会被同步刷新。"""
+    material, strength = current_material_state()
+    apply_window_material(window, material, strength)
+
+
+def refresh_material_windows() -> None:
+    """材质或通透度变了：刷新所有登记在册的浮动窗口。"""
+    material, strength = current_material_state()
+    for window in list(_MATERIAL_WINDOWS):
+        try:
+            if window is None:
+                continue
+            apply_window_material(window, material, strength)
+        except Exception:  # noqa: BLE001 - 已销毁的对象跳过
+            continue
 
 
 def normalize_material(name: str | None) -> str:
@@ -146,38 +256,61 @@ def install_titlebar_backdrop(window) -> QWidget | None:
 
 
 def apply_window_material(window, material: str, strength: int | None = None) -> str:
-    """把窗口背景材质（solid / mica / acrylic）与通透度应用到 Fluent 窗口。"""
+    """把窗口背景材质（solid / mica / acrylic）与通透度应用到任意顶层窗口。
+
+    - ``fluentqt.Window``：走它的 ``setBackdropEffect`` + 内容区/标题栏底板；
+    - 普通无边框透明窗口（设置、摄像头、托盘面板、挂件……）：走 DWM 属性
+      ``DWMWA_SYSTEMBACKDROP_TYPE``，界面自绘的底色由 ``panel_color`` 留透明度。
+    """
     material = normalize_material(material)
     strength = normalize_strength(strength, material)
-    try:
-        import fluentqt
-    except Exception:  # noqa: BLE001 - 没有 FluentQt 就只用纯色
-        return DEFAULT_MATERIAL
-    effects = {
-        "solid": fluentqt.BackdropEffect.Solid,
-        "mica": fluentqt.BackdropEffect.Mica,
-        "acrylic": fluentqt.BackdropEffect.Acrylic,
-    }
-    effect = effects[material]
-    try:
-        window.setBackdropEffect(effect)
-    except Exception:  # noqa: BLE001 - 平台不支持时退回纯色
-        try:
-            window.setBackdropEffect(fluentqt.BackdropEffect.Solid)
-        except Exception:  # noqa: BLE001
-            pass
-        material = DEFAULT_MATERIAL
 
-    # 内容区底板与标题栏垫层跟着换透明度
-    content = getattr(window, "_backdrop_widget", None)
-    if content is not None and hasattr(content, "set_material"):
-        content.set_material(material, strength)
-    bar_layer = getattr(window, "_chrome_backdrop", None)
-    if bar_layer is not None and hasattr(bar_layer, "set_material"):
-        bar_layer.set_material(material, strength)
     global _CURRENT_MATERIAL, _CURRENT_STRENGTH
     _CURRENT_MATERIAL = material
     _CURRENT_STRENGTH = strength
-    window._applied_material = material  # noqa: SLF001 - 读材质用
-    window._applied_strength = strength  # noqa: SLF001
+
+    if hasattr(window, "setBackdropEffect"):
+        try:
+            import fluentqt
+
+            effects = {
+                "solid": fluentqt.BackdropEffect.Solid,
+                "mica": fluentqt.BackdropEffect.Mica,
+                "acrylic": fluentqt.BackdropEffect.Acrylic,
+            }
+            try:
+                window.setBackdropEffect(effects[material])
+            except Exception:  # noqa: BLE001 - 平台不支持时退回纯色
+                try:
+                    window.setBackdropEffect(fluentqt.BackdropEffect.Solid)
+                except Exception:  # noqa: BLE001
+                    pass
+                material = DEFAULT_MATERIAL
+                _CURRENT_MATERIAL = material
+        except Exception:  # noqa: BLE001
+            material = DEFAULT_MATERIAL
+            _CURRENT_MATERIAL = material
+
+        content = getattr(window, "_backdrop_widget", None)
+        if content is not None and hasattr(content, "set_material"):
+            content.set_material(material, strength)
+        bar_layer = getattr(window, "_chrome_backdrop", None)
+        if bar_layer is not None and hasattr(bar_layer, "set_material"):
+            bar_layer.set_material(material, strength)
+    else:
+        _dwm_apply_backdrop(window, material)
+        try:
+            window.update()
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        _MATERIAL_WINDOWS.add(window)
+    except TypeError:
+        pass
+    try:
+        window._applied_material = material  # noqa: SLF001 - 读材质用
+        window._applied_strength = strength  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        pass
     return material

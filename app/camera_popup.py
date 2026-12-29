@@ -30,6 +30,7 @@ from .dialogs.camera_dialog import FrameGrabber, VideoView, have_opencv, release
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
+from .widgets.fluent_chrome import adopt_window_material
 from .widgets.rounded_surface import DialogPanel
 from .widgets.volume_menu import show_volume_menu, volume_label
 
@@ -581,6 +582,10 @@ class CameraPopup(QWidget):
         # 双击画面 = 要看细节 / 要调参数，交给完整窗口
         self._on_configure()
         event.accept()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        super().showEvent(event)
+        adopt_window_material(self)
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         super().hideEvent(event)

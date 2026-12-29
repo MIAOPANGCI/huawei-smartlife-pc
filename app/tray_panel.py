@@ -24,6 +24,7 @@ from huawei_smartlife.models import Device
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.mini_card import MiniDeviceCard
+from .widgets.fluent_chrome import adopt_window_material
 from .widgets.rounded_surface import DialogPanel
 
 PANEL_WIDTH = 328
@@ -293,6 +294,10 @@ class TrayPanel(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        super().showEvent(event)
+        adopt_window_material(self)
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         # 弹层隐藏时清掉残影，避免下次弹出看到旧数据

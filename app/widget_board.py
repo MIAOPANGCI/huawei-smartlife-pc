@@ -35,6 +35,7 @@ from .widgets import motion
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
 from .widgets.mini_card import MiniDeviceCard
+from .widgets.fluent_chrome import adopt_window_material
 from .widgets.rounded_surface import DialogPanel
 
 MAX_CARDS = 6
@@ -549,6 +550,7 @@ class WidgetBoard(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         super().showEvent(event)
+        adopt_window_material(self)
         self._away_ms = 0
         self._edge_timer.start()
 
