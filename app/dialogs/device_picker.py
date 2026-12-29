@@ -79,12 +79,11 @@ class DevicePickerDialog(fluentqt.Window):
         except Exception:  # noqa: BLE001
             pass
         try:
-            self.setBackdropEffect(fluentqt.BackdropEffect.Mica)
+            # Solid 纯色背景：Mica 会把桌面壁纸的深蓝/杂色透进来，
+            # 和卡片的中性灰对不上，整体显脏、显黑
+            self.setBackdropEffect(fluentqt.BackdropEffect.Solid)
         except Exception:  # noqa: BLE001
-            try:
-                self.setBackdropEffect(fluentqt.BackdropEffect.Solid)
-            except Exception:  # noqa: BLE001
-                pass
+            pass
         self.setMinimumSize(760, 600)
         self.resize(780, 620)
         self._result = self.Rejected

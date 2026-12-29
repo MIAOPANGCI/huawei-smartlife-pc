@@ -566,10 +566,15 @@ class DashboardPage(QWidget):
             container.setMinimumHeight(needed)
 
     def _recalc_card_width(self) -> None:
-        viewport = self._device_scroll.viewport().width()
-        if viewport <= 0:
+        # 用滚动区**自身**宽度算网格，并固定预留滚动条的位置。
+        # 原来用 viewport().width()：设备一多滚动条出现 / 一少又消失，视口宽度
+        # 跟着变 10px，每次刷新算出来的卡片宽度都不一样（实测 224 ↔ 222 来回跳）。
+        outer = self._device_scroll.width()
+        if outer <= 0:
+            outer = self.width() - 48
+        if outer <= 0:
             return
-        available = viewport - 2
+        available = outer - 12
         columns = max(2, (available + _GRID_GAP) // (CARD_MIN_WIDTH + _GRID_GAP))
         width = int((available - (columns - 1) * _GRID_GAP) / columns)
         width = max(CARD_MIN_WIDTH, min(_CARD_MAX_WIDTH, width))

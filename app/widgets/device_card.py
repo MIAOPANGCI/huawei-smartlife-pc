@@ -158,16 +158,19 @@ class DeviceCard(QFrame):
         path.addRoundedRect(float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), 8, 8)
 
         if selected:
-            fill = to_qcolor(palette.accent_soft)
+            # 选中 = 提亮一档底色 + 2px 强调色描边。
+            # 别拿 accent_soft（18% 半透明强调色）铺满整张卡：深色底上叠出来
+            # 是发暗的猪肝红，看着像"黑乎乎"的脏块。
+            fill = to_qcolor(palette.surface_3)
             border = to_qcolor(palette.accent)
         elif self._hovered:
-            fill = to_qcolor(palette.surface_3)
+            fill = to_qcolor(palette.surface_2)
             border = to_qcolor(palette.border)
         else:
             fill = to_qcolor(palette.surface)
             border = to_qcolor(palette.card_border)
         painter.fillPath(path, fill)
-        pen = QPen(border, 1.4 if selected else 1.0)
+        pen = QPen(border, 2.0 if selected else 1.0)
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(path)
