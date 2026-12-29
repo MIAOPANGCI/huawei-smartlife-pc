@@ -725,12 +725,16 @@ QLabel#PopoverTitle {
 QPushButton#PopoverButton {
     background: transparent;
     border: none;
-    border-radius: 7px;
+    border-radius: 4px;
     color: @text_2;
+    padding: 0;
 }
 QPushButton#PopoverButton:hover {
-    background: @surface_2;
+    background: @surface_3;
     color: @text;
+}
+QPushButton#PopoverButton:pressed {
+    background: @surface_2;
 }
 
 
@@ -741,14 +745,19 @@ QLabel#BoardTitle {
 }
 
 QFrame#MiniCard {
-    background: @surface;
-    border: 1px solid @card_border;
-    border-radius: 10px;
+    background: @surface_2;
+    border: 1px solid @border;
+    border-radius: 8px;
 }
 QFrame#MiniCard:hover {
     background: @surface_3;
+    border-color: @border;
 }
 QFrame#MiniCard[offline="true"] {
+    background: @surface;
+    border-color: @border_soft;
+}
+QFrame#MiniCard[offline="true"]:hover {
     background: @surface_2;
 }
 QLabel#MiniCardTitle {

@@ -30,7 +30,7 @@ from .dialogs.camera_dialog import FrameGrabber, VideoView, have_opencv
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
-from .widgets.rounded_surface import RoundedSurface
+from .widgets.rounded_surface import DialogPanel
 from .widgets.volume_menu import show_volume_menu, volume_label
 
 VIDEO_WIDTH = 480
@@ -109,7 +109,7 @@ class CameraPopup(QWidget):
         shell = QVBoxLayout(self)
         shell.setContentsMargins(0, 0, 0, 0)
 
-        surface = RoundedSurface(radius=14)
+        surface = DialogPanel(radius=8)
         shell.addWidget(surface)
 
         layout = QVBoxLayout(surface)

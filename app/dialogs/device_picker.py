@@ -1,22 +1,20 @@
-"""设备自选与排序对话框：托盘面板 / 桌面挂件共用。
+"""设备自选与排序对话框（Fluent 重做）：托盘面板 / 桌面挂件 / 磁贴共用。
 
 左侧是「已显示」列表（顺序即展示顺序，可拖动也可用按钮上下移动），
 右侧是「可选设备」（点一下就加进左侧）。
 
-设计取舍：
-- 顺序用**列表本身**表达，而不是序号输入框——用户看到的就是最终顺序。
-- 已选为空时视为「用默认规则」，保存空列表就恢复自动排序。
+外壳与设置对话框一致：无边框 + 自绘 8px 圆角面板；按钮/文字走 FluentQt。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
+import fluentqt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -34,6 +32,29 @@ from ..widgets.glyph_icons import make_icon
 DEV_ID_ROLE = Qt.UserRole + 1
 
 
+def _list_qss() -> str:
+    pal = theme().palette
+    return (
+        "QListWidget {"
+        f" background: {pal.surface_2};"
+        f" border: 1px solid {pal.border_soft};"
+        " border-radius: 6px; outline: 0; padding: 4px; }"
+        "QListWidget::item {"
+        " background: transparent; border: 1px solid transparent;"
+        " border-radius: 4px; padding: 7px 8px; margin: 1px 0;"
+        f" color: {pal.text}; font-size: 12px; }}"
+        "QListWidget::item:hover {"
+        f" background: {pal.surface_3}; }}"
+        "QListWidget::item:selected {"
+        f" background: {pal.accent_soft}; border-color: {pal.accent_line};"
+        f" color: {pal.text}; }}"
+        "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }"
+        "QScrollBar::handle:vertical {"
+        " background: rgba(128,128,128,0.45); border-radius: 4px; min-height: 24px; }"
+        "QScrollBar::add-line, QScrollBar::sub-line { height: 0; }"
+    )
+
+
 class DevicePickerDialog(QDialog):
     """选择「哪些设备显示」以及「按什么顺序显示」。"""
 
@@ -48,8 +69,11 @@ class DevicePickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setMinimumSize(680, 470)
-        self.resize(720, 500)
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setMinimumSize(700, 480)
+        self.resize(740, 520)
+        self._drag_offset: QPoint | None = None
 
         self._devices = {device.dev_id: device for device in devices}
         self._max_count = max_count
@@ -58,48 +82,116 @@ class DevicePickerDialog(QDialog):
         self._build()
         self._fill(selected_ids)
 
+    # ==================================================================
+    # 外壳：Fluent 圆角面板 + 可拖动
+    # ==================================================================
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pal = theme().palette
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 8, 8)
+        painter.fillPath(path, QColor(pal.bg_elev))
+        painter.setPen(QPen(QColor(pal.border), 1))
+        painter.drawPath(path)
+        painter.end()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and event.position().y() < 56:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
 
     # ==================================================================
     # 构建
     # ==================================================================
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(12)
+        outer.setContentsMargins(0, 0, 0, 0)
 
-        head = QLabel(self._title_text)
-        head.setObjectName("DialogTitle")
-        outer.addWidget(head)
+        shell = QWidget()
+        shell.setStyleSheet("background: transparent;")
+        outer.addWidget(shell)
+        box = QVBoxLayout(shell)
+        box.setContentsMargins(24, 18, 24, 16)
+        box.setSpacing(10)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = fluentqt.Label(self._title_text, shell)
+        title.setStyleSheet(
+            f"font-size: 20px; font-weight: 600; color: {theme().palette.text};"
+        )
+        head.addWidget(title)
+        head.addStretch(1)
+        close = fluentqt.Button(shell)
+        close.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        close.setText("✕")
+        close.setFixedSize(34, 30)
+        close.setToolTip("关闭")
+        close.setCursor(Qt.PointingHandCursor)
+        close.clicked.connect(self.reject)
+        head.addWidget(close)
+        box.addLayout(head)
 
         limit_text = f"，最多 {self._max_count} 个" if self._max_count else ""
         hint = QLabel(
             f"左列是显示内容与顺序（可拖动排序）{limit_text}；右列是尚未加入的设备，点击即加入。"
         )
-        hint.setObjectName("Caption")
+        hint.setStyleSheet(
+            f"font-size: 12px; color: {theme().palette.text_2}; background: transparent;"
+        )
         hint.setWordWrap(True)
-        outer.addWidget(hint)
+        box.addWidget(hint)
 
         body = QHBoxLayout()
         body.setSpacing(10)
         body.addWidget(self._build_selected_column(), 1)
         body.addWidget(self._build_actions(), 0)
         body.addWidget(self._build_available_column(), 1)
-        outer.addLayout(body, 1)
+        box.addLayout(body, 1)
 
-        outer.addLayout(self._build_footer())
+        box.addLayout(self._build_footer())
+
+    def _section_label(self, text: str, parent: QWidget) -> QLabel:
+        label = QLabel(text)
+        label.setStyleSheet(
+            f"font-size: 12px; font-weight: 600; color: {theme().palette.text_2};"
+            " background: transparent;"
+        )
+        return label
+
+    def _hint_label(self, parent: QWidget) -> QLabel:
+        label = QLabel("")
+        label.setStyleSheet(
+            f"font-size: 11px; color: {theme().palette.text_3}; background: transparent;"
+        )
+        return label
 
     def _build_selected_column(self) -> QWidget:
         box = QWidget()
+        box.setStyleSheet("background: transparent;")
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        label = QLabel("已显示（按顺序）")
-        label.setObjectName("SectionTitle")
-        layout.addWidget(label)
+        layout.addWidget(self._section_label("已显示（按顺序）", box))
 
         self._selected = QListWidget()
-        self._selected.setObjectName("PickerList")
+        self._selected.setStyleSheet(_list_qss())
         self._selected.setSelectionMode(QAbstractItemView.SingleSelection)
         self._selected.setDragDropMode(QAbstractItemView.InternalMove)
         self._selected.setDefaultDropAction(Qt.MoveAction)
@@ -108,68 +200,64 @@ class DevicePickerDialog(QDialog):
         self._selected.itemDoubleClicked.connect(lambda _item: self._remove_current())
         layout.addWidget(self._selected, 1)
 
-        self._selected_hint = QLabel("")
-        self._selected_hint.setObjectName("Caption")
+        self._selected_hint = self._hint_label(box)
         layout.addWidget(self._selected_hint)
         return box
 
     def _build_available_column(self) -> QWidget:
         box = QWidget()
+        box.setStyleSheet("background: transparent;")
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        label = QLabel("可选设备")
-        label.setObjectName("SectionTitle")
-        layout.addWidget(label)
+        layout.addWidget(self._section_label("可选设备", box))
 
         self._available = QListWidget()
-        self._available.setObjectName("PickerList")
+        self._available.setStyleSheet(_list_qss())
         self._available.setSelectionMode(QAbstractItemView.SingleSelection)
         self._available.setIconSize(QSize(18, 18))
         self._available.itemDoubleClicked.connect(lambda _item: self._add_current())
         layout.addWidget(self._available, 1)
 
-        self._available_hint = QLabel("")
-        self._available_hint.setObjectName("Caption")
+        self._available_hint = self._hint_label(box)
         layout.addWidget(self._available_hint)
         return box
 
     def _build_actions(self) -> QWidget:
         box = QWidget()
+        box.setStyleSheet("background: transparent;")
         layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 22, 0, 0)
         layout.setSpacing(6)
         layout.addStretch(1)
 
         self._add_btn = self._action_button("plus", "加入", self._add_current)
         layout.addWidget(self._add_btn)
 
-        self._remove_btn = self._action_button(
-            "minus", "移出", self._remove_current
-        )
+        self._remove_btn = self._action_button("minus", "移出", self._remove_current)
         layout.addWidget(self._remove_btn)
 
-        divider = QFrame()
-        divider.setObjectName("Divider")
+        divider = QWidget()
         divider.setFixedHeight(1)
+        divider.setStyleSheet(
+            f"background: {theme().palette.border_soft}; border: none;"
+        )
         layout.addWidget(divider)
 
         self._up_btn = self._action_button("chevron_up", "上移", lambda: self._move(-1))
         layout.addWidget(self._up_btn)
 
-        self._down_btn = self._action_button(
-            "chevron_down", "下移", lambda: self._move(1)
-        )
+        self._down_btn = self._action_button("chevron_down", "下移", lambda: self._move(1))
         layout.addWidget(self._down_btn)
         layout.addStretch(1)
         return box
 
     def _action_button(self, icon: str, text: str, slot) -> QPushButton:
         """图标 + 文字：只放图标在这个尺寸下几乎看不出含义。"""
-        button = QPushButton(f" {text}")
-        button.setObjectName("PickerAction")
-        button.setFixedSize(74, 30)
+        button = fluentqt.Button(f" {text}", self)
+        button.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
+        button.setFixedSize(84, 32)
         button.setIconSize(QSize(13, 13))
         button.setIcon(make_icon(icon, theme().palette.text_2, 13, width=1.8))
         button.setToolTip(text)
@@ -181,8 +269,8 @@ class DevicePickerDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
 
-        reset = QPushButton("恢复默认")
-        reset.setObjectName("Ghost")
+        reset = fluentqt.Button("恢复默认", self)
+        reset.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         reset.setCursor(Qt.PointingHandCursor)
         reset.setToolTip("清空自选，改回自动排序（在线优先）")
         reset.clicked.connect(self._reset_default)
@@ -190,14 +278,16 @@ class DevicePickerDialog(QDialog):
 
         row.addStretch(1)
 
-        cancel = QPushButton("取消")
-        cancel.setObjectName("Ghost")
+        cancel = fluentqt.Button("取消", self)
+        cancel.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
+        cancel.setMinimumWidth(84)
         cancel.setCursor(Qt.PointingHandCursor)
         cancel.clicked.connect(self.reject)
         row.addWidget(cancel)
 
-        save = QPushButton("保存")
-        save.setObjectName("Primary")
+        save = fluentqt.Button("保存", self)
+        save.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
+        save.setMinimumWidth(84)
         save.setCursor(Qt.PointingHandCursor)
         save.setDefault(True)
         save.clicked.connect(self.accept)

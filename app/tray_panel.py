@@ -24,7 +24,7 @@ from huawei_smartlife.models import Device
 from .theme import theme
 from .widgets.glyph_icons import make_icon
 from .widgets.mini_card import MiniDeviceCard
-from .widgets.rounded_surface import RoundedSurface
+from .widgets.rounded_surface import DialogPanel
 
 PANEL_WIDTH = 328
 MAX_VISIBLE_DEVICES = 12
@@ -70,7 +70,7 @@ class TrayPanel(QWidget):
         shell.setContentsMargins(0, 0, 0, 0)
 
         # 自绘圆角：QSS 的 border-radius 没有抗锯齿，会在四角留一圈毛边
-        surface = RoundedSurface(radius=16)
+        surface = DialogPanel(radius=8)
         self._surface = surface
         shell.addWidget(surface)
 
@@ -86,8 +86,16 @@ class TrayPanel(QWidget):
         self._scroll.setFrameShape(QFrame.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._scroll.setFixedHeight(300)
+        self._scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }"
+            "QScrollBar::handle:vertical { background: rgba(128,128,128,0.45);"
+            " border-radius: 4px; min-height: 24px; }"
+            "QScrollBar::add-line, QScrollBar::sub-line { height: 0; }"
+        )
 
         host = QWidget()
+        host.setStyleSheet("background: transparent;")
         self._grid = QGridLayout(host)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(10)

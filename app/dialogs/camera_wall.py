@@ -12,8 +12,9 @@ from __future__ import annotations
 import math
 import time
 
+import fluentqt
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -34,6 +35,7 @@ from .. import audio as audio_module
 from ..theme import theme
 from ..widgets.glyph_icons import make_icon
 from ..widgets.repaint_guard import RepaintGuard
+from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
 from .camera_dialog import FrameGrabber, VideoView, have_opencv
 
@@ -323,12 +325,11 @@ class CameraWall(QDialog):
         self._shell = QVBoxLayout(self)
         self._shell.setContentsMargins(14, 14, 14, 14)
 
-        surface = QFrame()
-        surface.setObjectName("DialogSurface")
+        surface = DialogPanel(radius=8)
         shadow = QGraphicsDropShadowEffect(surface)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 10)
-        shadow.setColor(Qt.black)
+        shadow.setBlurRadius(36)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 120))
         surface.setGraphicsEffect(shadow)
         self._shadow = shadow
         self._shell.addWidget(surface)
@@ -353,22 +354,24 @@ class CameraWall(QDialog):
         layout.setContentsMargins(18, 0, 10, 0)
         layout.setSpacing(8)
 
-        self._title = QLabel("多路同屏")
-        self._title.setObjectName("DialogTitle")
+        self._title = fluentqt.Label("多路同屏", bar)
+        self._title.setStyleSheet(
+            f"font-size: 15px; font-weight: 600; color: {theme().palette.text};"
+            " background: transparent;"
+        )
         layout.addWidget(self._title)
         layout.addStretch(1)
 
-        self._add_btn = QPushButton("+ 添加")
-        self._add_btn.setObjectName("Ghost")
+        self._add_btn = fluentqt.Button("+ 添加", bar)
+        self._add_btn.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         self._add_btn.setCursor(Qt.PointingHandCursor)
         self._add_btn.setToolTip(f"加一路，最多 {MAX_TILES} 路")
         self._add_btn.clicked.connect(self._show_add_menu)
         layout.addWidget(self._add_btn)
 
-        full = QPushButton()
-        full.setObjectName("TitleButton")
+        full = fluentqt.Button(bar)
+        full.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         full.setFixedSize(32, 28)
-        full.setFlat(True)
         full.setCursor(Qt.PointingHandCursor)
         full.setToolTip("全屏（双击画面也可以）")
         full.setIconSize(QSize(15, 15))
@@ -377,10 +380,9 @@ class CameraWall(QDialog):
         self._full_btn = full
         layout.addWidget(full)
 
-        close = QPushButton()
-        close.setObjectName("TitleButtonClose")
+        close = fluentqt.Button(bar)
+        close.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         close.setFixedSize(32, 28)
-        close.setFlat(True)
         close.setCursor(Qt.PointingHandCursor)
         close.setToolTip("关闭")
         close.setIconSize(self._icon_size())

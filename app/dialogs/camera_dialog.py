@@ -21,6 +21,7 @@ os.environ.setdefault(
     "OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|stimeout;5000000"
 )
 
+import fluentqt
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -42,6 +43,7 @@ from ..theme import theme
 from ..widgets import motion
 from ..widgets.glyph_icons import make_icon
 from ..widgets.repaint_guard import RepaintGuard
+from ..widgets.rounded_surface import DialogPanel
 from ..widgets.volume_menu import show_volume_menu, volume_label
 from ..workers import run_async
 from huawei_smartlife.camera import (
@@ -411,12 +413,11 @@ class CameraDialog(QDialog):
         self._shell = QVBoxLayout(self)
         self._shell.setContentsMargins(14, 14, 14, 14)
 
-        surface = QFrame()
-        surface.setObjectName("DialogSurface")
+        surface = DialogPanel(radius=8)
         shadow = QGraphicsDropShadowEffect(surface)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 10)
-        shadow.setColor(Qt.black)
+        shadow.setBlurRadius(36)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 120))
         surface.setGraphicsEffect(shadow)
         self._surface = surface
         self._shadow = shadow
@@ -463,15 +464,17 @@ class CameraDialog(QDialog):
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(18, 0, 10, 0)
 
-        title = QLabel("实时画面")
-        title.setObjectName("DialogTitle")
+        title = fluentqt.Label("实时画面", bar)
+        title.setStyleSheet(
+            f"font-size: 15px; font-weight: 600; color: {theme().palette.text};"
+            " background: transparent;"
+        )
         layout.addWidget(title)
         layout.addStretch(1)
 
-        full = QPushButton()
-        full.setObjectName("TitleButton")
+        full = fluentqt.Button(bar)
+        full.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         full.setFixedSize(32, 28)
-        full.setFlat(True)
         full.setCursor(Qt.PointingHandCursor)
         full.setToolTip("全屏（双击画面也可以）")
         full.setIconSize(QSize(15, 15))
@@ -480,10 +483,9 @@ class CameraDialog(QDialog):
         self._full_btn = full
         layout.addWidget(full)
 
-        close = QPushButton()
-        close.setObjectName("TitleButtonClose")
+        close = fluentqt.Button(bar)
+        close.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
         close.setFixedSize(32, 28)
-        close.setFlat(True)
         close.setCursor(Qt.PointingHandCursor)
         close.setToolTip("关闭")
         close.setIconSize(QSize(15, 15))
@@ -580,10 +582,9 @@ class CameraDialog(QDialog):
         self._metrics.setObjectName("Caption")
         row.addWidget(self._metrics)
 
-        self._audio_btn = QPushButton()
-        self._audio_btn.setObjectName("TitleButton")
-        self._audio_btn.setFixedSize(26, 22)
-        self._audio_btn.setFlat(True)
+        self._audio_btn = fluentqt.Button()
+        self._audio_btn.setFluentStyle(fluentqt.Button.ButtonStyle.Subtle)
+        self._audio_btn.setFixedSize(28, 24)
         self._audio_btn.setCursor(Qt.PointingHandCursor)
         self._audio_btn.setIconSize(QSize(14, 14))
         self._audio_btn.clicked.connect(self._toggle_audio)
@@ -631,20 +632,20 @@ class CameraDialog(QDialog):
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
 
-        self._host = QComboBox()
+        self._host = fluentqt.ComboBox()
         self._host.setEditable(True)
         self._host.setMinimumWidth(180)
         self._host.lineEdit().setPlaceholderText("摄像头内网 IP，如 192.168.1.100")
         grid.addWidget(self._mini_label("IP"), 0, 0)
         grid.addWidget(self._host, 0, 1, 1, 3)
 
-        self._user = QLineEdit()
+        self._user = fluentqt.LineEdit()
         self._user.setPlaceholderText("硬盘录像机账号")
-        self._password = QLineEdit()
+        self._password = fluentqt.LineEdit()
         self._password.setEchoMode(QLineEdit.Password)
         self._password.setPlaceholderText("硬盘录像机密码")
 
-        self._stream = QComboBox()
+        self._stream = fluentqt.ComboBox()
         self._stream.addItem("子码流（省带宽）", "sub")
         self._stream.addItem("主码流（高清）", "main")
 
@@ -674,15 +675,15 @@ class CameraDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
 
-        self._scan_button = QPushButton("扫描局域网")
-        self._scan_button.setObjectName("Ghost")
+        self._scan_button = fluentqt.Button("扫描局域网", self)
+        self._scan_button.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._scan_button.setCursor(Qt.PointingHandCursor)
         self._scan_button.setToolTip("扫描本网段 554 端口，找出开放 RTSP 的摄像头")
         self._scan_button.clicked.connect(self._on_scan)
         row.addWidget(self._scan_button)
 
-        self._probe_button = QPushButton("识别码流")
-        self._probe_button.setObjectName("Ghost")
+        self._probe_button = fluentqt.Button("识别码流", self)
+        self._probe_button.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._probe_button.setCursor(Qt.PointingHandCursor)
         self._probe_button.setToolTip(
             "实测这台摄像头哪条通道能出画面，自动区分主码流与子码流"
@@ -691,15 +692,15 @@ class CameraDialog(QDialog):
         self._probe_button.clicked.connect(self._on_probe_streams)
         row.addWidget(self._probe_button)
 
-        self._external = QPushButton("外部播放器")
-        self._external.setObjectName("Ghost")
+        self._external = fluentqt.Button("外部播放器", self)
+        self._external.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._external.setCursor(Qt.PointingHandCursor)
         self._external.setToolTip("用 VLC / ffplay / mpv 打开同一条流")
         self._external.clicked.connect(self._on_external)
         row.addWidget(self._external)
 
-        self._snap = QPushButton("截图")
-        self._snap.setObjectName("Ghost")
+        self._snap = fluentqt.Button("截图", self)
+        self._snap.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._snap.setCursor(Qt.PointingHandCursor)
         self._snap.setToolTip("把当前画面存成 PNG")
         self._snap.clicked.connect(self._on_snapshot)
@@ -707,13 +708,14 @@ class CameraDialog(QDialog):
 
         row.addStretch(1)
 
-        self._stop_button = QPushButton("断开")
-        self._stop_button.setObjectName("Ghost")
+        self._stop_button = fluentqt.Button("断开", self)
+        self._stop_button.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         self._stop_button.setCursor(Qt.PointingHandCursor)
         self._stop_button.clicked.connect(self.stop)
         row.addWidget(self._stop_button)
 
-        self._connect_button = QPushButton("连接")
+        self._connect_button = fluentqt.Button("连接", self)
+        self._connect_button.setFluentStyle(fluentqt.Button.ButtonStyle.Accent)
         self._connect_button.setCursor(Qt.PointingHandCursor)
         self._connect_button.clicked.connect(self._on_connect)
         row.addWidget(self._connect_button)

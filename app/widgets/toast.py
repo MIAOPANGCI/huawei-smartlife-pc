@@ -51,7 +51,7 @@ class _ToastCard(QFrame):
                 background: {palette.surface_3};
                 border: 1px solid {palette.border};
                 border-left: 3px solid {color};
-                border-radius: 10px;
+                border-radius: 8px;
             }}
             QLabel {{
                 color: {palette.text};

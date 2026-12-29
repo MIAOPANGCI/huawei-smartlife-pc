@@ -59,3 +59,26 @@ class RoundedSurface(QFrame):
             painter.setPen(QPen(QColor(border), 1))
             painter.drawPath(path)
         painter.end()
+
+
+class DialogPanel(RoundedSurface):
+    """Fluent 对话框内层面板：bg_elev 底 + 1px 描边，四角抗锯齿。
+
+    和 RoundedSurface 的区别是**深色下也画描边**——Fluent 的窗口边缘靠这条
+    1px 线定界，深色背景叠深色壁纸时没有它面板会"糊"在桌面上。
+    """
+
+    def __init__(self, radius: int = 8, parent: QWidget | None = None) -> None:
+        super().__init__(radius=radius, parent=parent)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
+        palette = theme().palette
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, self._radius, self._radius)
+        painter.fillPath(path, QColor(palette.bg_elev))
+        painter.setPen(QPen(QColor(palette.border), 1))
+        painter.drawPath(path)
+        painter.end()

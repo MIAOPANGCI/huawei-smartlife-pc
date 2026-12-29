@@ -35,7 +35,7 @@ from .widgets import motion
 from .widgets.glyph_icons import make_icon
 from .widgets.labels import ElidedLabel
 from .widgets.mini_card import MiniDeviceCard
-from .widgets.rounded_surface import RoundedSurface
+from .widgets.rounded_surface import DialogPanel
 
 MAX_CARDS = 6
 CARD_GAP = 10
@@ -141,7 +141,7 @@ class WidgetBoard(QWidget):
         shell = QVBoxLayout(self)
         shell.setContentsMargins(0, 0, 0, 0)
 
-        self._surface = RoundedSurface(radius=16)
+        self._surface = DialogPanel(radius=8)
         shell.addWidget(self._surface)
 
         layout = QVBoxLayout(self._surface)

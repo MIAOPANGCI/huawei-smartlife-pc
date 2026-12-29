@@ -583,12 +583,14 @@ class SettingsDialog(QDialog):
         logout.setFluentStyle(fluentqt.Button.ButtonStyle.Standard)
         logout.setCursor(Qt.PointingHandCursor)
         logout.clicked.connect(self._on_logout)
-        self._row(
+        account_card = self._row(
             group,
             "当前账号",
-            f"{self._account or '未登录'}\n"
-            "登录凭据以明文保存在 ~/.huawei_smartlife/session.json。",
+            f"{self._account or '未登录'} · 凭据明文保存在本机",
             logout,
+        )
+        account_card.setToolTip(
+            "登录凭据以明文保存在 ~/.huawei_smartlife/session.json，仅本机使用。"
         )
 
     # ---- 摄像头 ----
@@ -613,11 +615,15 @@ class SettingsDialog(QDialog):
         self._volume_label.setMinimumWidth(52)
         row.addWidget(self._volume_label)
         self._refresh_volume_label()
-        self._row(
+        volume_card = self._row(
             group,
             "默认音量",
-            "摄像头麦克风偏小声，听不清就往右推；超过 100% 是软件增益",
+            "超过 100% 是软件增益",
             host,
+        )
+        volume_card.setToolTip(
+            "打开摄像头画面时的初始音量；摄像头麦克风偏小声就往右推，"
+            "超过 100% 是软件增益"
         )
 
     def _refresh_volume_label(self) -> None:
