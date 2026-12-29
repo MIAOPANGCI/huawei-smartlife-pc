@@ -36,6 +36,15 @@ def enabled() -> bool:
 def set_enabled(value: bool) -> None:
     global ENABLED
     ENABLED = bool(value)
+    # 同步 FluentQt 自带的控件动效（按钮悬停、开关滑动等），一起开 / 一起关
+    try:
+        import fluentqt
+
+        fluentqt.set_motion_mode(
+            fluentqt.MotionMode.Full if ENABLED else fluentqt.MotionMode.Disabled
+        )
+    except Exception:  # noqa: BLE001 - 可选依赖 / 无 QApplication
+        pass
 
 
 def fade_in(

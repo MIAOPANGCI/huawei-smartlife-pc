@@ -43,6 +43,12 @@ from .pages.dashboard_page import DashboardPage
 from .pages.login_page import LoginPage
 from .theme import apply_font, build_qss, theme
 from .widgets import motion
+from .widgets.fluent_chrome import (
+    WindowBackdrop,
+    apply_window_material,
+    install_titlebar_backdrop,
+    normalize_material,
+)
 from .widgets.title_bar import TitleBar
 from .widgets.toast import ToastHost
 from .workers import run_async
@@ -92,6 +98,7 @@ class MainWindow(fluentqt.Window):
         self._init_widgets()
         self._connect_controller()
         self._apply_theme()
+        self._apply_window_material()
 
         # 协议调试订阅默认关闭；注入一次，之后由设置对话框切换。
         # 放在信号连接之后，那条「已开启」提示才有人显示。
@@ -113,9 +120,10 @@ class MainWindow(fluentqt.Window):
         return getattr(self, "_root", None)
 
     def _build(self) -> None:
-        root = QWidget()
-        root.setObjectName("RootSurface")
-        root.setAttribute(Qt.WA_TranslucentBackground, True)
+        # 内容区自己画不透明主题底色：Fluent Window 失活时会把透明底提亮一档，
+        # 点开设备详情整窗跟着泛白（见 widgets/fluent_chrome.py 的说明）
+        root = WindowBackdrop()
+        self._backdrop_widget = root
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -142,6 +150,7 @@ class MainWindow(fluentqt.Window):
             self.titleBar().refreshChromeExclusions()
         except Exception:  # noqa: BLE001 - 个别平台没有标题栏内容区
             pass
+        self._chrome_backdrop = install_titlebar_backdrop(self)
 
         self.toast = ToastHost(root)
 
@@ -686,6 +695,7 @@ class MainWindow(fluentqt.Window):
         # 焦点）对不上，这就是"点保存后 python has stopped working"的来源。
         # 定位不靠父窗口——exec 前手动搬到屏幕中央，所以主窗口最小化也不影响。
         dialog = DevicePickerDialog(title, all_devices, selected, max_count, self)
+        apply_window_material(dialog, self._current_window_material())
         dialog.adjustSize()
         self._center_dialog_on_screen(dialog)
 
@@ -1144,6 +1154,7 @@ class MainWindow(fluentqt.Window):
             font_family=str(self._settings.get("font_family", "")),
             board_restore=bool(self._settings.get("board_restore", True)),
             tray_menu_items=self._tray_menu_items(),
+            window_material=self._current_window_material(),
             parent=self,
         )
         dialog.mode_changed.connect(self._set_mode)
@@ -1165,6 +1176,7 @@ class MainWindow(fluentqt.Window):
         dialog.font_changed.connect(self._set_font_family)
         dialog.board_restore_changed.connect(self._set_board_restore)
         dialog.tray_menu_changed.connect(self._set_tray_menu_items)
+        dialog.window_material_changed.connect(self._set_window_material)
         dialog.update_ready.connect(self._on_update_ready)
         dialog.autostart_changed.connect(
             lambda enabled: self._set_autostart(dialog, enabled)
@@ -1180,6 +1192,20 @@ class MainWindow(fluentqt.Window):
         self.toast.show_toast(
             "已开启界面动画" if enabled else "已关闭界面动画", "info"
         )
+
+    # ---- 窗口材质：纯色 / 云母 / 亚克力 ----
+    def _current_window_material(self) -> str:
+        return normalize_material(self._settings.get("window_material"))
+
+    def _apply_window_material(self) -> None:
+        apply_window_material(self, self._current_window_material())
+
+    def _set_window_material(self, name: str) -> None:
+        material = normalize_material(name)
+        self._settings["window_material"] = material
+        self._save_settings()
+        self._apply_window_material()
+        _LOGGER.info("窗口材质：%s", material)
 
     def _set_raw_protocol(self, enabled: bool) -> None:
         """日志显示原始报文：存盘、通知控制器，并把遥测展开。

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from .. import audio as audio_module
 from ..tray import TRAY_MENU_ITEMS, sanitize_tray_menu_items
+from ..widgets.fluent_chrome import MATERIALS, normalize_material
 from .. import autostart, updater
 from ..theme import ACCENT_PRESETS, available_fonts, theme
 from ..workers import run_async
@@ -127,6 +128,7 @@ class SettingsDialog(QDialog):
     font_changed = Signal(str)
     board_restore_changed = Signal(bool)
     tray_menu_changed = Signal(list)
+    window_material_changed = Signal(str)
     autostart_changed = Signal(bool)
     update_ready = Signal(str)
     logout_requested = Signal()
@@ -154,6 +156,7 @@ class SettingsDialog(QDialog):
         board_restore: bool = True,
         autostart_enabled: bool | None = None,
         tray_menu_items: list[str] | None = None,
+        window_material: str = "solid",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -187,6 +190,7 @@ class SettingsDialog(QDialog):
         self._font_family = str(font_family or "")
         self._board_restore = bool(board_restore)
         self._tray_menu_items = sanitize_tray_menu_items(tray_menu_items)
+        self._window_material = normalize_material(window_material)
         self._autostart_enabled = (
             autostart.is_enabled() if autostart_enabled is None else bool(autostart_enabled)
         )
@@ -373,6 +377,27 @@ class SettingsDialog(QDialog):
             self._accent_group.addButton(swatch)
             accent_row.addWidget(swatch)
         self._row(group, "主题色", "按钮与高亮使用的强调色", accent_host)
+
+        material_host = QWidget()
+        material_row = QHBoxLayout(material_host)
+        material_row.setContentsMargins(0, 0, 0, 0)
+        material_row.setSpacing(6)
+        self._material_group = QButtonGroup(self)
+        self._material_group.setExclusive(True)
+        self._material_buttons: dict[str, object] = {}
+        for key, label in MATERIALS:
+            button = fluentqt.ToggleButton(label, material_host)
+            button.setChecked(key == self._window_material)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setToolTip(
+                "纯色：最稳、最省电\n"
+                "云母 / 亚克力：透出 Windows 11 的毛玻璃材质（淡入桌面底色）"
+            )
+            button.clicked.connect(lambda _c=False, k=key: self._on_material_pick(k))
+            self._material_group.addButton(button)
+            self._material_buttons[key] = button
+            material_row.addWidget(button)
+        self._row(group, "窗口材质", "毛玻璃材质：云母 / 亚克力", material_host)
 
         self._font_combo = fluentqt.ComboBox(self)
         self._font_combo.setMinimumWidth(160)
@@ -927,6 +952,13 @@ class SettingsDialog(QDialog):
         blocker = self._autostart_box.blockSignals(True)
         self._autostart_box.setChecked(self._autostart_enabled)
         self._autostart_box.blockSignals(blocker)
+
+    def _on_material_pick(self, key: str) -> None:
+        material = normalize_material(key)
+        if material == self._window_material:
+            return
+        self._window_material = material
+        self.window_material_changed.emit(material)
 
     def _on_motion_toggled(self, checked: bool) -> None:
         self._motion_enabled = bool(checked)

@@ -29,6 +29,7 @@ from huawei_smartlife.models import Device
 
 from ..theme import theme
 from ..widgets.glyph_icons import make_icon
+from ..widgets.fluent_chrome import WindowBackdrop, install_titlebar_backdrop
 from ..widgets.title_bar import _Logo
 
 DEV_ID_ROLE = Qt.UserRole + 1
@@ -158,14 +159,13 @@ class DevicePickerDialog(fluentqt.Window):
             self.titleBar().refreshChromeExclusions()
         except Exception:  # noqa: BLE001 - 个别平台没有标题栏内容区
             pass
+        self._chrome_backdrop = install_titlebar_backdrop(self)
 
     # ==================================================================
     # 构建
     # ==================================================================
     def _build(self) -> None:
-        shell = QWidget()
-        shell.setAttribute(Qt.WA_TranslucentBackground, True)
-        shell.setStyleSheet("background: transparent;")
+        shell = WindowBackdrop()
         box = QVBoxLayout(shell)
         box.setContentsMargins(24, 16, 24, 18)
         box.setSpacing(10)

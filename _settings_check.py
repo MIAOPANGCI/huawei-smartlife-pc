@@ -211,6 +211,36 @@ def main() -> int:
     check("取消勾选同步发出", tray_picks[-1] == ["open_tiles", "tile_locked"])
     menu_dialog.close()
 
+    # ---- 5e. 窗口材质（纯色 / 云母 / 亚克力）----
+    material_dialog = SettingsDialog(
+        "138****0000", [("h1", "我的家")], "all",
+        window_material="mica", autostart_enabled=False,
+    )
+    check("材质按设置选中云母", material_dialog._material_buttons["mica"].isChecked() is True)
+    check("材质其它项未选中", material_dialog._material_buttons["solid"].isChecked() is False)
+    material_picks: list[str] = []
+    material_dialog.window_material_changed.connect(material_picks.append)
+    material_dialog._material_buttons["acrylic"].click()
+    app.processEvents()
+    check("点亚克力发出信号", material_picks == ["acrylic"])
+    material_dialog._material_buttons["acrylic"].click()
+    app.processEvents()
+    check("重复点同一材质不重复发信号", material_picks == ["acrylic"])
+    material_dialog._material_buttons["solid"].click()
+    app.processEvents()
+    check("点纯色发出信号", material_picks == ["acrylic", "solid"])
+    material_dialog.close()
+
+    from app.widgets import motion as motion_module  # noqa: E402
+    import fluentqt as _fluentqt  # noqa: E402
+
+    motion_module.set_enabled(False)
+    check("关闭界面动画同步 FluentQt 动效",
+          _fluentqt.current_motion_mode() == _fluentqt.MotionMode.Disabled)
+    motion_module.set_enabled(True)
+    check("开启界面动画恢复 FluentQt 动效",
+          _fluentqt.current_motion_mode() == _fluentqt.MotionMode.Full)
+
     tray = TrayController(None)
     check("默认菜单精简为 5 项 + 退出",
           tray.menu_action_texts()
@@ -336,6 +366,19 @@ def main() -> int:
           hidden.tray.menu_action_texts() == ["打开主界面", "多路同屏", "退出"])
     hidden._settings.pop("tray_menu_items", None)
     hidden._set_tray_menu_items(list(DEFAULT_TRAY_MENU_ITEMS))
+
+    # 窗口材质：写设置 + 应用到 Fluent 窗口与底板
+    import fluentqt as _fluentqt2  # noqa: E402
+
+    hidden._set_window_material("acrylic")
+    check("材质写进设置", hidden._settings.get("window_material") == "acrylic")
+    check("材质应用到窗口",
+          hidden.backdropEffect() == _fluentqt2.BackdropEffect.Acrylic)
+    check("底板同步材质", hidden._backdrop_widget._material == "acrylic")
+    hidden._set_window_material("乱填")
+    check("非法材质回退纯色", hidden._settings.get("window_material") == "solid")
+    check("纯色回到 Solid", hidden.backdropEffect() == _fluentqt2.BackdropEffect.Solid)
+    hidden._settings.pop("window_material", None)
 
     # 字体：写设置 + 应用到整个应用 + 写进样式表
     from app import theme as theme_module
